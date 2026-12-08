@@ -20,9 +20,9 @@ Windows-only popup/terminal menu to start, stop and open local dev environments 
 
 ## Structure
 
-- `src/` — the scripts embedded in the exe: `devmenu.ps1` (entry, terminal menu), `devlib.ps1` (config, process/status logic), `devgui.ps1` (popup, theme picker, Km* UI helpers), `deveditor.ps1` (project + group editor, copy/paste), `devtray.ps1` (tray icon, notifications), `devdocker.ps1` (docker overview)
+- `src/` — the scripts embedded in the exe: `devmenu.ps1` (entry, terminal menu), `devlib.ps1` (config, process/status logic), `devgui.ps1` (popup, theme picker, Km* UI helpers), `deveditor.ps1` (project + group editor, copy/paste), `devtray.ps1` (tray icon, notifications), `devdocker.ps1` (docker overview), `devssh.ps1` (SSH servers: config parsing, Windows/WSL file access, connect, the SSH dialog; no devlib dependency)
 - `src/samples/` — first-run configs copied to `%LOCALAPPDATA%\devmenu\`
-- `src/ssh-sync/` — `Sync-SshHosts.ps1` (read-only `aws ec2 describe-instances` -> `~/.ssh/config.d/aws.conf`)
+- `src/ssh-sync/` — `Sync-SshHosts.ps1` (read-only `aws ec2 describe-instances` -> `~/.ssh/config.d/aws.conf` on Windows or in WSL, `-Target win|wsl`; dot-sources `devssh.ps1`)
 - `launcher/` — `DevmenuLauncher.cs`: extracts the embedded scripts per build to `%LOCALAPPDATA%\devmenu\app\<version>-<hash>\` and runs pwsh
 - `.github/workflows/release.yml` — builds and attaches the exe on a published release
 
@@ -45,6 +45,9 @@ Windows-only popup/terminal menu to start, stop and open local dev environments 
 - Per-monitor DPI: sizes use `$script:Zoom` (text size x monitor DPI). Fonts are in pixels; a control's `Font` uses `Get-KmFont -Control`, because WinForms scales control fonts by the DPI itself.
 - Use `KmLabel` (GDI+ ClearType) instead of `Windows.Forms.Label`: plain GDI labels render Inter without anti-aliasing at 100% scaling.
 - The updater reads `releases/latest` of the public repo (`DEVMENU_UPDATE_URL` overrides it for tests); the release asset must be named `devmenu.exe` and its ProductVersion must equal the tag.
+- WSL files go through `wsl.exe -e sh -c` (stdin/stdout), never `\\wsl$`: permissions stay 600. pwsh pipes stdin with CRLF and expands a leading `~` in native arguments to the Windows home.
+- Windows Terminal treats `;` in a command line as a new command: never put one in a `wt.exe` command.
+- `DEVMENU_SSH_DIR` points the ssh folder to a test copy (a Windows path, or a Linux path for WSL).
 
 ## Out of scope / don't
 

@@ -1,5 +1,5 @@
 # Devmenu popup in the Het Keukenmagazijn house style (13 themes + theme picker).
-# Dot-sourced by devmenu.ps1 (needs devlib.ps1, Invoke-Launcher, Open-DevUrl, $SshSync, Get-SshSyncLast).
+# Dot-sourced by devmenu.ps1 (needs devlib.ps1, devssh.ps1, Invoke-Launcher, Open-DevUrl, $SshSync, Get-SshSyncLast).
 # Theme data comes unchanged from the km-huisstijl repo: km\themas.json (labels) and km\km-thema.css (tokens).
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -400,7 +400,7 @@ public struct PT { public int X; public int Y; }
     $script:Cfg = @{ X = $saved.X; Y = $saved.Y; Expanded = @($saved.Expanded | Where-Object { $_ })
                      Theme = $(if ($saved.Theme -and ($script:Themes.Key -contains $saved.Theme)) { $saved.Theme } else { 'keukenmagazijn-light' })
                      TextSize = $(if ($saved.TextSize -in 'klein', 'normaal', 'groot') { $saved.TextSize } else { 'normaal' })
-                     Autostart = $saved.Autostart; Tab = "$($saved.Tab)" }
+                     Autostart = $saved.Autostart; Tab = "$($saved.Tab)"; SshHost = $(if ($saved.SshHost -eq 'wsl') { 'wsl' } else { 'win' }) }
     # Start with Windows by default (exe only); the tray menu turns it off and that choice is kept.
     # The setting wins over the shortcut: it is rewritten on every start so it follows a moved exe.
     if ($env:DEVMENU_EXE -and $script:Cfg.Autostart -ne $false) { Set-DevAutostart $true; $script:Cfg.Autostart = $true }
@@ -553,12 +553,7 @@ public struct PT { public int X; public int Y; }
         $pen = [Drawing.Pen]::new($P['border']); $g.DrawLine($pen, 20 * $script:Zoom, 0, $w - 20 * $script:Zoom, 0); $pen.Dispose()
     })
     $footer.Add_MouseDown($drag)
-    $sync = @{ Proc = $null }
-    $syncBtn = New-KmButton 'SSH-servers syncen' ([string][char]0xE895) 'secondary' {
-        if ($sync.Proc -and -not $sync.Proc.HasExited) { return }
-        $syncLbl.Text = 'Bezig met ophalen uit AWS...'
-        $sync.Proc = Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-File', $SshSync, '-Quiet' -WindowStyle Hidden -PassThru
-    } 'EC2-servers ophalen naar je SSH-lijst (sshm)'
+    $syncBtn = New-KmButton 'SSH-servers' ([string][char]0xE756) 'secondary' { & $openSsh } 'Overzicht van je SSH-servers: zoeken, verbinden en verversen uit AWS (Ctrl+Shift+S)'
     $syncBtn.Location = [Drawing.Point]::new((& $sz 20), (& $sz 15))
     $syncLbl = New-KmLabel (Get-SshSyncLast) ($syncBtn.Right + (& $sz 12)) (& $sz 25) 8 'text-muted'
     $stopAll = New-KmButton 'Alles stoppen' ([string][char]0xE71A) 'danger' {
@@ -888,6 +883,11 @@ public struct PT { public int X; public int Y; }
         Show-KmThemePicker $form { param($k) & $applyTheme $k } { param($size) $script:Cfg.TextSize = $size; $state.Rebuild = 'picker'; $form.Close() }
         & $clearHover
     }
+    $openSsh = {
+        if (-not $form.Visible) { & $showWindow }
+        Show-DevSshDialog $form $script:Cfg.SshHost $script:Distro { param($t) $script:Cfg.SshHost = $t; & $saveSettings }
+        $syncLbl.Text = Get-SshSyncLast; & $clearHover
+    }
     $openEditor = {
         $run = @{}; foreach ($k in $state.Status.Keys) { if ($state.Status[$k].Running) { $run[$k] = $true } }
         $saved = Show-DevProjectEditor $form $run
@@ -994,7 +994,6 @@ public struct PT { public int X; public int Y; }
     # ---------------- live log tail + sync status ----------------
     $logTimer = [Windows.Forms.Timer]@{ Interval = 1000 }
     $logTimer.Add_Tick({
-        if ($sync.Proc -and $sync.Proc.HasExited) { $syncLbl.Text = Get-SshSyncLast; $sync.Proc = $null }
         # Updates: check at start and every 6 hours (exe only); installing runs in the same background slot.
         $up = $script:Upd
         if ($up.Handle -and $up.Handle.IsCompleted) {
@@ -1083,6 +1082,7 @@ public struct PT { public int X; public int Y; }
         }
         if ($e.KeyCode -eq 'Escape') { if ($search.Parent.Visible) { & $closeSearch } else { & $hideWindow }; return }
         if (($e.KeyCode -eq 'K' -and $e.Control) -or $e.KeyCode -in 'OemQuestion', 'Divide') { & $openSearch; $e.SuppressKeyPress = $true; return }
+        if ($e.KeyCode -eq 'S' -and $e.Control -and $e.Shift) { & $openSsh; $e.SuppressKeyPress = $true; return }
         $n = [int]$_.KeyCode - [int][Windows.Forms.Keys]::D1
         if ($n -lt 0 -or $n -gt 8) { $n = [int]$_.KeyCode - [int][Windows.Forms.Keys]::NumPad1 }
         if ($n -ge 0 -and $n -le 8 -and $n -lt $projects.Count) { & $toggleAction $projects[$n].Key }
@@ -1105,7 +1105,7 @@ public struct PT { public int X; public int Y; }
     # ---------------- tray: hide, show, quit ----------------
     $saveSettings = {
         @{ X = $form.Left; Y = $form.Top; Expanded = @($state.Expanded.Keys | Where-Object { $state.Expanded[$_] })
-           Theme = $script:Cfg.Theme; TextSize = $script:Cfg.TextSize; Autostart = $script:Cfg.Autostart; Tab = $state.Tab } | ConvertTo-Json | Set-Content $settingsFile -Encoding utf8
+           Theme = $script:Cfg.Theme; TextSize = $script:Cfg.TextSize; Autostart = $script:Cfg.Autostart; Tab = $state.Tab; SshHost = $script:Cfg.SshHost } | ConvertTo-Json | Set-Content $settingsFile -Encoding utf8
     }
     $hideWindow = { & $saveSettings; $form.Hide() }
     $showWindow = {
@@ -1117,7 +1117,7 @@ public struct PT { public int X; public int Y; }
         if ($LogKey -and $state.Cards[$LogKey] -and -not $state.Expanded[$LogKey]) { & $toggleLog $LogKey }
     }
     # Used by the tray menu (devtray.ps1); the tray icon itself outlives this window.
-    $script:Gui = @{ Projects = $projects; State = $state; Show = $showWindow; Toggle = $toggleAction; Group = $groupAction; GroupUp = $groupUp
+    $script:Gui = @{ Projects = $projects; State = $state; Show = $showWindow; Toggle = $toggleAction; Group = $groupAction; GroupUp = $groupUp; Ssh = $openSsh
                      Quit = { $state.Quit = $true; $form.Close() }
                      Autostart = { $on = -not (Test-Path (Get-DevStartupLink)); Set-DevAutostart $on; $script:Cfg.Autostart = $on; & $saveSettings } }
     $form.Add_FormClosing({
