@@ -4,6 +4,22 @@
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
+# A Label that draws its text with GDI+ ClearType, like the painted text. Plain labels (GDI) render Inter
+# without anti-aliasing at 100% scaling, which looks pixelated.
+if (-not ('KmLabel' -as [type])) {
+    $refs = @([Windows.Forms.Label], [Drawing.Graphics], [ComponentModel.Component]) | ForEach-Object { $_.Assembly.Location }
+    $refs += [AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.GetName().Name -in 'System.Windows.Forms.Primitives', 'System.ComponentModel.Primitives', 'System.Drawing.Primitives', 'System.Runtime', 'netstandard' } | ForEach-Object Location
+    Add-Type -ReferencedAssemblies ($refs | Select-Object -Unique) -TypeDefinition @'
+public class KmLabel : System.Windows.Forms.Label {
+    public KmLabel() { UseCompatibleTextRendering = true; }
+    protected override void OnPaint(System.Windows.Forms.PaintEventArgs e) {
+        e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        base.OnPaint(e);
+    }
+}
+'@
+}
+
 # ======================= theme data =======================
 
 function ConvertTo-Oklab([Drawing.Color]$c) {
@@ -151,7 +167,7 @@ function Get-KmFont([float]$size, [string]$style = 'Regular', [switch]$Icon, [sw
 }
 
 function New-KmLabel([string]$text, [int]$x, [int]$y, [float]$size = 9, [string]$token = 'text', [string]$style = 'Regular') {
-    $l = [Windows.Forms.Label]@{ Text = $text; Location = [Drawing.Point]::new($x, $y); AutoSize = $true; Font = (Get-KmFont $size $style -Control)
+    $l = [KmLabel]@{ Text = $text; Location = [Drawing.Point]::new($x, $y); AutoSize = $true; Font = (Get-KmFont $size $style -Control)
                                  BackColor = [Drawing.Color]::Transparent; UseMnemonic = $false }
     Register-KmColor $l 'ForeColor' $token
     $l
@@ -287,7 +303,7 @@ function Show-KmThemePicker($owner, [scriptblock]$onTheme, [scriptblock]$onSize)
         $P = $script:Pal
         $dlg.BackColor = $P['surface']
         $mk = { param($text, $x, $y, $size, $color, $style = 'Regular')
-            [Windows.Forms.Label]@{ Text = $text; Location = [Drawing.Point]::new($x, $y); AutoSize = $true; Font = (Get-KmFont $size $style -Control); ForeColor = $color; BackColor = [Drawing.Color]::Transparent } }
+            [KmLabel]@{ Text = $text; Location = [Drawing.Point]::new($x, $y); AutoSize = $true; Font = (Get-KmFont $size $style -Control); ForeColor = $color; BackColor = [Drawing.Color]::Transparent } }
         $dlg.Controls.Add((& $mk 'Thema kiezen' $pad ([int](18 * $z)) 13 $P['text'] 'Bold'))
         $dlg.Controls.Add((& $mk 'Je keuze wordt meteen toegepast en bewaard.' ($pad + 2) ([int](48 * $z)) 8.5 $P['text-muted']))
         $close = New-KmButton '' ([string][char]0xE711) 'icon' { $dlg.Close() } 'Sluiten (Esc)'
@@ -462,6 +478,11 @@ public struct PT { public int X; public int Y; }
         $g.DrawString('Devmenu', (Get-KmFont 15 'Bold'), $tb, 20 * $z, 14 * $z); $tb.Dispose()
     })
     $subtitle = New-KmLabel 'Lokale dev-omgevingen starten' (& $sz 23) (& $sz 46) 8.5 'text-muted'
+    # Version next to the title; a click checks for updates now (handled by the update block below).
+    $verX = (& $sz 20) + [Windows.Forms.TextRenderer]::MeasureText('Devmenu', (Get-KmFont 15 'Bold')).Width
+    $verLbl = New-KmLabel $(if ($env:DEVMENU_VERSION) { $env:DEVMENU_VERSION } else { 'dev' }) $verX (& $sz 22) 8.5 'text-muted'
+    $verLbl.Cursor = 'Hand'; $script:Tips.SetToolTip($verLbl, 'Klik om op updates te controleren')
+    $verLbl.Add_Click({ & $checkUpdate })
     $dockerLbl = New-KmLabel 'Docker' ($W - (& $sz 418)) (& $sz 30) 8.5 'text-muted'
     $dockerLbl.Cursor = 'Hand'
     $dockerLbl.Add_Click({ Show-DevDockerOverview $form; & $clearHover })
@@ -477,7 +498,7 @@ public struct PT { public int X; public int Y; }
     $search = New-KmTextField (& $sz 230) (& $sz 20) (& $sz 260) (& $sz 36)
     $search.Parent.Visible = $false
     $search.Add_TextChanged({ & $applyFilter })
-    $header.Controls.AddRange(@($subtitle, $dockerLbl, $vmLbl, $searchBtn, $editBtn, $themeBtn, $closeBtn, $search.Parent))
+    $header.Controls.AddRange(@($subtitle, $verLbl, $dockerLbl, $vmLbl, $searchBtn, $editBtn, $themeBtn, $closeBtn, $search.Parent))
     foreach ($c in $header, $subtitle) { $c.Add_MouseDown($drag) }
 
     $cardW = $W - (& $sz 40) - [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
@@ -693,7 +714,7 @@ public struct PT { public int X; public int Y; }
         $private.Location = [Drawing.Point]::new($r - (& $sz 280), (& $sz 12))
         $spark = [Windows.Forms.Panel]@{ Location = [Drawing.Point]::new($r - (& $sz 390), (& $sz 13)); Size = [Drawing.Size]::new((& $sz 96), (& $sz 16)); BackColor = [Drawing.Color]::Transparent; Visible = $false; Tag = $key }
         Set-DoubleBuffer $spark
-        $stats = [Windows.Forms.Label]@{ Location = [Drawing.Point]::new($r - (& $sz 440), (& $sz 33)); Size = [Drawing.Size]::new((& $sz 146), (& $sz 18)); TextAlign = 'MiddleRight'
+        $stats = [KmLabel]@{ Location = [Drawing.Point]::new($r - (& $sz 440), (& $sz 33)); Size = [Drawing.Size]::new((& $sz 146), (& $sz 18)); TextAlign = 'MiddleRight'
                                          Font = (Get-KmFont 8 -Control); BackColor = [Drawing.Color]::Transparent; Visible = $false }
         Register-KmColor $stats 'ForeColor' 'text-muted'
         $spark.Add_Paint({
@@ -945,7 +966,7 @@ public struct PT { public int X; public int Y; }
 
     # ---------------- updates ----------------
     # Kept in script scope, so a rebuild (text size, editor, other monitor) does not check again or lose the button.
-    if (-not $script:Upd) { $script:Upd = @{ Info = $null; At = [datetime]::MinValue; Job = $null; Handle = $null; Mode = $null } }
+    if (-not $script:Upd) { $script:Upd = @{ Info = $null; At = [datetime]::MinValue; Job = $null; Handle = $null; Mode = $null; Manual = $false } }
     $showUpdate = {
         $i = $script:Upd.Info; if (-not $i) { return }
         $updateBtn.Enabled = $true; Set-KmButtonText $updateBtn "Bijwerken naar $($i.Version)"
@@ -960,6 +981,13 @@ public struct PT { public int X; public int Y; }
         if (-not $script:Upd.Info -or $script:Upd.Handle) { return }
         Set-KmButtonText $updateBtn 'Bijwerken...'; $updateBtn.Enabled = $false
         & $startUpdateJob 'install' { param($lib, $u) $ProgressPreference = 'SilentlyContinue'; . $lib; Install-DevUpdate $u } $script:Upd.Info
+    }
+    $runCheck = { $script:Upd.At = Get-Date; & $startUpdateJob 'check' { param($lib) . $lib; Get-DevUpdate } $null }
+    $verText = $verLbl.Text
+    $checkUpdate = {
+        if (-not $env:DEVMENU_EXE) { $verLbl.Text = "$verText $([char]0xB7) updates alleen vanuit devmenu.exe"; return }
+        if ($script:Upd.Handle) { return }
+        $verLbl.Text = "$verText $([char]0xB7) controleren..."; $script:Upd.Manual = $true; & $runCheck
     }
     & $showUpdate
 
@@ -976,13 +1004,19 @@ public struct PT { public int X; public int Y; }
             if ($up.Mode -eq 'install') {
                 if ($err) { & $showUpdate; [void][Windows.Forms.MessageBox]::Show($form, $err.Message, 'Devmenu bijwerken', 'OK', 'Warning') }
                 else { Start-DevExeDelayed; $state.Quit = $true; $form.Close() }
-            } elseif ($res -and $res.Version -ne "$($up.Info.Version)") {
-                $up.Info = $res; & $showUpdate
-                Show-DevNotice $null "Devmenu $($res.Version) is beschikbaar" 'Klik op Bijwerken onderin het devmenu.'
+            } else {
+                if ($res -and $res.Version -ne "$($up.Info.Version)") {
+                    $up.Info = $res; & $showUpdate
+                    if (-not $up.Manual) { Show-DevNotice $null "Devmenu $($res.Version) is beschikbaar" 'Klik op Bijwerken onderin het devmenu.' }
+                }
+                if ($up.Manual) {
+                    $verLbl.Text = "$verText $([char]0xB7) " + $(if ($err) { 'controle mislukt' } elseif ($up.Info) { "$($up.Info.Version) staat klaar" } else { 'nieuwste versie' })
+                    if ($err) { $script:Tips.SetToolTip($verLbl, $err.Message) }
+                }
             }
+            $up.Manual = $false
         } elseif ($env:DEVMENU_EXE -and -not $up.Handle -and ((Get-Date) - $up.At).TotalHours -ge 6) {
-            $up.At = Get-Date
-            & $startUpdateJob 'check' { param($lib) . $lib; Get-DevUpdate } $null
+            & $runCheck
         }
         # Git (every 30 s), tickets (every 60 s) and .NET detection (once) in a background runspace.
         if ($state.WorkHandle -and $state.WorkHandle.IsCompleted) {

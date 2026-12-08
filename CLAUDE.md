@@ -43,6 +43,7 @@ Windows-only popup/terminal menu to start, stop and open local dev environments 
 - A function returning a one-element array unrolls it to the element (a hashtable then has `.Count` = number of keys): wrap calls like `@(Get-DevGroups)`.
 - The launcher must compile with C# 5 (no string interpolation, no `?.`).
 - Per-monitor DPI: sizes use `$script:Zoom` (text size x monitor DPI). Fonts are in pixels; a control's `Font` uses `Get-KmFont -Control`, because WinForms scales control fonts by the DPI itself.
+- Use `KmLabel` (GDI+ ClearType) instead of `Windows.Forms.Label`: plain GDI labels render Inter without anti-aliasing at 100% scaling.
 - The updater reads `releases/latest` of the public repo (`DEVMENU_UPDATE_URL` overrides it for tests); the release asset must be named `devmenu.exe` and its ProductVersion must equal the tag.
 
 ## Out of scope / don't
