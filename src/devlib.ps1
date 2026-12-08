@@ -334,14 +334,18 @@ function Stop-DevProject($P) {
 
 # ======================= work functions: git, clean, browser, editors, tickets =======================
 
-# Windows-side path of the project folder (WSL projects via \\wsl.localhost).
-function Get-DevHostPath($P) {
-    if ($P.Host -eq 'win') { $P.Dir } else { "\\wsl.localhost\$($script:Distro)" + ($P.Dir -replace '/', '\') }
+# Windows-side path of a project folder (WSL folders via \\wsl.localhost).
+function Convert-DevHostPath([string]$HostName, [string]$Dir) {
+    if ($HostName -eq 'win') { $Dir } else { "\\wsl.localhost\$($script:Distro)" + ($Dir -replace '/', '\') }
 }
+function Get-DevHostPath($P) { Convert-DevHostPath $P.Host $P.Dir }
 
-# Files matching $Include up to $Depth levels deep, skipping dependency and build folders.
+# Dependency and build folders that file searches never enter.
+$script:DevSkipDirs = 'node_modules', '.git', 'bin', 'obj', 'vendor', '.ddev', 'dist'
+
+# Files matching $Include up to $Depth levels deep, skipping $script:DevSkipDirs.
 function Find-DevFiles([string]$Root, [string[]]$Include, [int]$Depth = 4) {
-    $skip = 'node_modules', '.git', 'bin', 'obj', 'vendor', '.ddev', 'dist'
+    $skip = $script:DevSkipDirs
     $queue = [Collections.Generic.Queue[object]]::new(); $queue.Enqueue(@($Root, 0))
     while ($queue.Count) {
         $dir, $level = $queue.Dequeue()
@@ -391,8 +395,9 @@ function Invoke-DevGitSync($P, [ValidateSet('fetch', 'pull')][string]$Mode) {
 function Get-DevCleanTargets($P) {
     if ($P.Host -eq 'wsl') {
         # Walking a WSL tree over \\wsl.localhost is slow; let find do it inside WSL.
-        $found = & wsl.exe -d $script:Distro -e find $P.Dir -maxdepth 5 '(' -name node_modules -o -name .git -o -name bin -o -name obj -o -name vendor ')' -prune -o -name '*.csproj' -printf '%h\n' 2>$null
-        $projDirs = @($found | Where-Object { $_ } | Sort-Object -Unique | ForEach-Object { Get-DevHostPath @{ Host = 'wsl'; Dir = $_ } })
+        $prune = @('('; $script:DevSkipDirs | ForEach-Object { '-name', $_, '-o' } | Select-Object -SkipLast 1; ')')
+        $found = & wsl.exe -d $script:Distro -e find $P.Dir -maxdepth 5 @prune -prune -o -name '*.csproj' -printf '%h\n' 2>$null
+        $projDirs = @($found | Where-Object { $_ } | Sort-Object -Unique | ForEach-Object { Convert-DevHostPath 'wsl' $_ })
     } else {
         $projDirs = @(Find-DevFiles $P.Dir '*.csproj' | ForEach-Object DirectoryName | Sort-Object -Unique)
     }
@@ -422,9 +427,8 @@ function Invoke-DevClean($P) {
 function Get-DevTicketCount($P) {
     $dir = Join-Path (Get-DevHostPath $P) '.story\tickets'
     if (-not (Test-Path -LiteralPath $dir)) { return 0 }
-    @(Get-ChildItem -LiteralPath $dir -Filter *.json -File | Where-Object {
-        try { (Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json).status -in 'open', 'inprogress' } catch { $false }
-    }).Count
+    # A text match instead of parsing every file: one read per ticket, also over \\wsl.localhost.
+    @(Select-String -Path (Join-Path $dir '*.json') -Pattern '"status"\s*:\s*"(open|inprogress)"' -List -ErrorAction SilentlyContinue).Count
 }
 
 # Default browser with its private-window flag; falls back to Edge InPrivate.
@@ -445,13 +449,15 @@ function Open-DevPrivate([string]$Url) {
     if ($b.Exe) { Start-Process $b.Exe -ArgumentList $b.Flag, $Url | Out-Null }
 }
 
-# Installed editors (path or $null).
+# Installed editors (path or $null), looked up once per session.
 function Get-DevEditors {
+    if ($script:DevEditors) { return $script:DevEditors }
     $first = { param($list) $list | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1 }
     $code = & $first @((Get-Command code.cmd -ErrorAction SilentlyContinue).Source, "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd", "$env:ProgramFiles\Microsoft VS Code\bin\code.cmd")
     $rider = & $first @(@((Get-Command rider64.exe -ErrorAction SilentlyContinue).Source, "$env:LOCALAPPDATA\JetBrains\Toolbox\scripts\rider.cmd") +
                         @(Get-ChildItem "$env:ProgramFiles\JetBrains\*Rider*\bin\rider64.exe", "$env:LOCALAPPDATA\Programs\*Rider*\bin\rider64.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object FullName))
-    @{ Code = $code; Rider = $rider }
+    $script:DevEditors = @{ Code = $code; Rider = $rider }
+    $script:DevEditors
 }
 
 function Open-DevEditor($P, [ValidateSet('code', 'rider')][string]$Editor) {

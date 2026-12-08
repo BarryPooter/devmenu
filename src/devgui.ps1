@@ -389,7 +389,7 @@ function Show-DevGuiOnce {
     Set-DoubleBuffer $form
     Register-KmColor $form 'BackColor' 'bg'
     $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false
-                Work = @{}; WorkJob = $null; WorkHandle = $null; WorkAt = [datetime]::MinValue; TicketsAt = [datetime]::MinValue; WorkFirst = $true }
+                Work = @{}; WorkJob = $null; WorkHandle = $null; WorkAt = [datetime]::MinValue; TicketsAt = [datetime]::MinValue }
     $editors = Get-DevEditors
     $drag = { if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($form.Handle, 0xA1, 2, 0) } }
 
@@ -502,7 +502,7 @@ function Show-DevGuiOnce {
     $confirmClean = {
         param([string]$Key)
         $p = Get-DevProject $Key
-        $targets = Get-DevCleanTargets $p
+        $targets = @($state.Work[$Key].Dotnet)   # found in the background; Invoke-DevClean checks again before deleting
         $list = if ($targets.Count) { ($targets | ForEach-Object { "  $_" }) -join "`n" } else { '  (geen bin/obj-mappen gevonden)' }
         $text = "$($p.Label) stoppen, de .NET build-server afsluiten, deze mappen verwijderen en opnieuw starten?`n`n$list"
         if ([Windows.Forms.MessageBox]::Show($form, $text, 'Clean & herstart', 'YesNo', 'Question', 'Button2') -eq 'Yes') { Invoke-Launcher $Key 'clean' -Background }
@@ -618,13 +618,13 @@ function Show-DevGuiOnce {
         if ($editors.Rider -and $p.Host -eq 'win') { [void](& $addCmd 'Openen in Rider' { param($k) Open-DevEditor (Get-DevProject $k) 'rider' }) }
         [void]$menu.Items.Add('-')
         $gitItems = @(
-            (& $addCmd 'Git: fetch' { param($k) Invoke-Launcher $k 'fetch' -Background; $state.WorkAt = (Get-Date).AddSeconds(-25) })
-            (& $addCmd 'Git: pull (alleen fast-forward)' { param($k) Invoke-Launcher $k 'pull' -Background; $state.WorkAt = (Get-Date).AddSeconds(-25) })
+            (& $addCmd 'Git: fetch' { param($k) Invoke-Launcher $k 'fetch' -Background; & $refreshWorkSoon })
+            (& $addCmd 'Git: pull (alleen fast-forward)' { param($k) Invoke-Launcher $k 'pull' -Background; & $refreshWorkSoon })
         )
         $cleanItem = & $addCmd 'Clean && herstart (.NET)' { param($k) & $confirmClean $k }
         # Git and clean only show where they apply (known after the first background round).
         $menu.Tag = @{ Key = $key; Git = $gitItems; Clean = $cleanItem }
-        $menu.Add_Opening({ $w = $state.Work[$this.Tag.Key]; foreach ($it in $this.Tag.Git) { $it.Enabled = [bool]($w -and $w.Git) }; $this.Tag.Clean.Visible = [bool]($w -and $w.Dotnet) })
+        $menu.Add_Opening({ $w = $state.Work[$this.Tag.Key]; foreach ($it in $this.Tag.Git) { $it.Enabled = [bool]($w -and $w.Git) }; $this.Tag.Clean.Visible = [bool]($w -and $null -ne $w.Dotnet) })
 
         # Git status and ticket badge on the name line.
         $gitL = New-KmLabel '' 0 (& $sz 13) 8 'text-muted'; $gitL.Visible = $false
@@ -704,6 +704,8 @@ function Show-DevGuiOnce {
             $card.Tickets.Left = $x; $card.Tickets.Visible = $true; $card.Tickets.Invalidate()
         } else { $card.Tickets.Visible = $false }
     }
+    # Next git round in ~10 s, after a fetch or pull had time to finish.
+    $refreshWorkSoon = { $state.WorkAt = (Get-Date).AddSeconds(-20) }
     $relayout = {
         $total = $header.Height + $footer.Height + (& $sz 14)
         foreach ($c in $state.Cards.Values) { $total += $c.Panel.Height + $c.Panel.Margin.Bottom }
@@ -812,7 +814,7 @@ function Show-DevGuiOnce {
                 foreach ($k in $res.Keys) {
                     $old = $state.Work[$k]; $new = $res[$k]
                     if ($null -eq $new.Tickets -and $old) { $new.Tickets = $old.Tickets }
-                    if ($null -eq $new.Dotnet -and $old) { $new.Dotnet = $old.Dotnet }
+                    if (-not $new.ContainsKey('Dotnet') -and $old -and $old.ContainsKey('Dotnet')) { $new.Dotnet = $old.Dotnet }
                     $state.Work[$k] = $new; & $renderWork $k
                 }
             } catch { }
@@ -822,17 +824,17 @@ function Show-DevGuiOnce {
             $state.WorkAt = Get-Date; if ($withTickets) { $state.TicketsAt = Get-Date }
             $ps = [PowerShell]::Create()
             [void]$ps.AddScript({
-                param($lib, $withTickets, $first)
+                param($lib, $withTickets, $detect)
                 . $lib
                 $r = @{}
                 foreach ($p in Get-DevProjects) {
-                    $r[$p.Key] = @{ Git = (Get-DevGitStatus $p)
-                                    Tickets = $(if ($withTickets) { Get-DevTicketCount $p })
-                                    Dotnet = $(if ($first) { $null -ne (Get-DevCleanTargets $p) }) }
+                    $w = @{ Git = (Get-DevGitStatus $p); Tickets = $(if ($withTickets) { Get-DevTicketCount $p }) }
+                    # .NET detection (bin/obj list, $null = no .NET) only until it succeeded once per project.
+                    if ($p.Key -in $detect) { try { $w.Dotnet = Get-DevCleanTargets $p } catch { } }
+                    $r[$p.Key] = $w
                 }
                 $r
-            }).AddArgument($libPath).AddArgument($withTickets).AddArgument($state.WorkFirst)
-            $state.WorkFirst = $false
+            }).AddArgument($libPath).AddArgument($withTickets).AddArgument(@($projects.Key | Where-Object { -not ($state.Work[$_] -and $state.Work[$_].ContainsKey('Dotnet')) }))
             $state.WorkJob = $ps; $state.WorkHandle = $ps.BeginInvoke()
         }
         foreach ($key in @($state.Expanded.Keys | Where-Object { $state.Expanded[$_] })) {
