@@ -170,12 +170,7 @@ function New-KmButton([string]$text, [string]$icon, [string]$variant, [scriptblo
     $p.Tag = @{ Text = $text; Icon = $icon; Variant = $variant; Hover = $false; Token = 'text'; Click = $onClick; Key = $null }
     $z = $script:Zoom
     if ($variant -eq 'icon') { $p.Size = [Drawing.Size]::new([int](36 * $z), [int](36 * $z)) }
-    else {
-        $tw = [Windows.Forms.TextRenderer]::MeasureText($text, (Get-KmFont 9 'Bold')).Width
-        $iw = if ($icon) { [int](22 * $z) } else { 0 }
-        $h = if ($variant -eq 'ghost') { 28 } else { 36 }
-        $p.Size = [Drawing.Size]::new($tw + $iw + [int](24 * $z), [int]($h * $z))
-    }
+    else { $p.Height = [int]($(if ($variant -eq 'ghost') { 28 } else { 36 }) * $z); Set-KmButtonText $p $text }
     if ($tip) { $script:Tips.SetToolTip($p, $tip) }
     $p.Add_MouseEnter({ $this.Tag.Hover = $true; $this.Invalidate() })
     $p.Add_MouseLeave({ $this.Tag.Hover = $false; $this.Invalidate() })
@@ -225,6 +220,13 @@ function New-KmButton([string]$text, [string]$icon, [string]$variant, [scriptblo
         $br.Dispose(); $sf.Dispose()
     })
     $p
+}
+
+# New text for a KmButton; the width follows the text.
+function Set-KmButtonText($btn, [string]$text) {
+    $btn.Tag.Text = $text
+    $btn.Width = [Windows.Forms.TextRenderer]::MeasureText($text, (Get-KmFont 9 'Bold')).Width + [int]($(if ($btn.Tag.Icon) { 46 } else { 24 }) * $script:Zoom)
+    $btn.Invalidate()
 }
 
 # Borderless themed dialog: surface fill with a border, drag anywhere, rounded corners, Esc closes (unless -NoEsc).
@@ -419,7 +421,7 @@ public struct PT { public int X; public int Y; }
                                    Font = (Get-KmFont 9 -Control); KeyPreview = $true; ShowInTaskbar = $true; AutoScaleMode = 'None' }
     Set-DoubleBuffer $form
     Register-KmColor $form 'BackColor' 'bg'
-    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false; Quit = $false; StartedAt = @{}; Tab = ''; DpiMoved = $false; Update = $null; UpdateJob = $null; UpdateHandle = $null; UpdateAt = [datetime]::MinValue
+    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false; Quit = $false; StartedAt = @{}; Tab = ''; TabGroup = $null; DpiMoved = $false; Moving = $false
                 Work = @{}; WorkJob = $null; WorkHandle = $null; WorkAt = [datetime]::MinValue; TicketsAt = [datetime]::MinValue }
     $editors = Get-DevEditors
     $drag = { if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($form.Handle, 0xA1, 2, 0) } }
@@ -483,33 +485,35 @@ public struct PT { public int X; public int Y; }
     # ---------------- group tabs ----------------
     # "Alle" plus a tab per group; a group tab shows its members and a start/stop button for the group.
     $groups = @(Get-DevGroups)
-    if ($groups.Key -contains $script:Cfg.Tab) { $state.Tab = $script:Cfg.Tab }
+    if ($groups.Key -contains $script:Cfg.Tab) { $state.Tab = $script:Cfg.Tab; $state.TabGroup = $groups | Where-Object Key -eq $state.Tab }
+    $labelOf = @{}; foreach ($p in $projects) { $labelOf[$p.Key] = $p.Label }
     $tabs = @(@{ Key = ''; Label = 'Alle'; Count = $projects.Count }) + @($groups | ForEach-Object { @{ Key = $_.Key; Label = $_.Label; Count = @($_.Members).Count } })
+    # Layout once (the tabs only change on a rebuild): the width of the bold label keeps tabs from shifting.
+    $tx = & $sz 20
+    foreach ($t in $tabs) {
+        $t.W1 = [Windows.Forms.TextRenderer]::MeasureText($t.Label, (Get-KmFont 9.5 'Bold')).Width
+        $t.W = $t.W1 + [Windows.Forms.TextRenderer]::MeasureText("$($t.Count)", (Get-KmFont 8)).Width + (& $sz 6)
+        $t.X = $tx; $tx += $t.W + (& $sz 26)
+    }
     $tabBar = [Windows.Forms.Panel]@{ Dock = 'Top'; Height = (& $sz 50); BackColor = [Drawing.Color]::Transparent; Visible = $groups.Count -gt 0; Cursor = 'Hand' }
     Set-DoubleBuffer $tabBar
-    $tabBar.Tag = @{ Rects = @() }
     $tabBar.Add_Paint({
         $P = $script:Pal; $g = $_.Graphics; $z = $script:Zoom; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
-        $x = 20 * $z; $h = $this.Height; $rects = @()
+        $h = $this.Height; $cf = Get-KmFont 8
+        $tb = [Drawing.SolidBrush]::new($P['text']); $mb = [Drawing.SolidBrush]::new($P['text-muted'])
         foreach ($t in $tabs) {
             $active = $t.Key -eq $state.Tab
-            $f = Get-KmFont 9.5 $(if ($active) { 'Bold' } else { 'Regular' }); $cf = Get-KmFont 8
-            $w1 = [Windows.Forms.TextRenderer]::MeasureText($t.Label, (Get-KmFont 9.5 'Bold')).Width; $w2 = [Windows.Forms.TextRenderer]::MeasureText("$($t.Count)", $cf).Width
-            $tw = $w1 + $w2 + 6 * $z
-            $tb = [Drawing.SolidBrush]::new($P[$(if ($active) { 'text' } else { 'text-muted' })]); $mb = [Drawing.SolidBrush]::new($P['text-muted'])
-            $g.DrawString($t.Label, $f, $tb, $x, 16 * $z); $g.DrawString("$($t.Count)", $cf, $mb, $x + $w1 + 2 * $z, 19 * $z)
-            $tb.Dispose(); $mb.Dispose()
-            if ($active) { $ab = [Drawing.SolidBrush]::new($P['accent']); $g.FillRectangle($ab, $x, $h - 4 * $z, $tw, 3 * $z); $ab.Dispose() }
-            $rects += , @($x, $tw, $t.Key)
-            $x += $tw + 26 * $z
+            $g.DrawString($t.Label, (Get-KmFont 9.5 $(if ($active) { 'Bold' } else { 'Regular' })), $(if ($active) { $tb } else { $mb }), $t.X, 16 * $z)
+            $g.DrawString("$($t.Count)", $cf, $mb, $t.X + $t.W1 + 2 * $z, 19 * $z)
+            if ($active) { $ab = [Drawing.SolidBrush]::new($P['accent']); $g.FillRectangle($ab, $t.X, $h - 4 * $z, $t.W, 3 * $z); $ab.Dispose() }
         }
-        $this.Tag.Rects = $rects
+        $tb.Dispose(); $mb.Dispose()
         $pen = [Drawing.Pen]::new($P['border']); $g.DrawLine($pen, 20 * $z, $h - 1, $this.Width - 20 * $z, $h - 1); $pen.Dispose()
     })
     $tabBar.Add_MouseClick({
-        foreach ($r in $this.Tag.Rects) { if ($_.X -ge $r[0] - 8 * $script:Zoom -and $_.X -le $r[0] + $r[1] + 8 * $script:Zoom) { & $selectTab $r[2]; return } }
+        foreach ($t in $tabs) { if ($_.X -ge $t.X - 8 * $script:Zoom -and $_.X -le $t.X + $t.W + 8 * $script:Zoom) { & $selectTab $t.Key; return } }
     })
-    $groupBtn = New-KmButton 'Groep stoppen' ([string][char]0xE768) 'secondary' { & $groupAction ($groups | Where-Object Key -eq $state.Tab) }
+    $groupBtn = New-KmButton 'Groep stoppen' ([string][char]0xE768) 'secondary' { & $groupAction $state.TabGroup }
     $groupBtn.Location = [Drawing.Point]::new((& $sz 20) + $cardW - $groupBtn.Width, (& $sz 8)); $groupBtn.Visible = $false
     $tabBar.Controls.Add($groupBtn)
     # ---------------- footer ----------------
@@ -571,14 +575,14 @@ public struct PT { public int X; public int Y; }
     }
     # Start/stop button of the group in the current tab.
     $renderGroups = {
-        $g = $groups | Where-Object Key -eq $state.Tab
+        $g = $state.TabGroup
         $groupBtn.Visible = [bool]$g
         if (-not $g) { return }
         $up = & $groupUp $g; $t = $groupBtn.Tag
         $text = if ($up) { 'Groep stoppen' } else { 'Groep starten' }
         if ($t.Text -eq $text -and $t.Group -eq $g.Key) { return }
         $t.Text = $text; $t.Group = $g.Key; $t.Icon = [string][char]$(if ($up) { 0xE71A } else { 0xE768 })
-        $names = ($g.Members | ForEach-Object { $k = $_; $pr = $projects | Where-Object Key -eq $k; if ($pr) { $pr.Label } else { $k } }) -join ', '
+        $names = ($g.Members | ForEach-Object { if ($labelOf[$_]) { $labelOf[$_] } else { $_ } }) -join ', '
         $script:Tips.SetToolTip($groupBtn, $(if ($up) { "Stopt in omgekeerde volgorde: $names" } else { "Start op volgorde, telkens tot de hoofdpoort luistert: $names" }))
         $groupBtn.Invalidate()
     }
@@ -806,9 +810,8 @@ public struct PT { public int X; public int Y; }
             $x = $card.Git.Right + (& $sz 6)
         } else { $card.Git.Visible = $false }
         if ($w.Tickets) {
-            $t = $card.Tickets.Tag; $t.Text = "$($w.Tickets) ticket$(if ($w.Tickets -ne 1) { 's' })"
-            $card.Tickets.Width = [Windows.Forms.TextRenderer]::MeasureText($t.Text, (Get-KmFont 9 'Bold')).Width + (& $sz 46)
-            $card.Tickets.Left = $x; $card.Tickets.Visible = $true; $card.Tickets.Invalidate()
+            Set-KmButtonText $card.Tickets "$($w.Tickets) ticket$(if ($w.Tickets -ne 1) { 's' })"
+            $card.Tickets.Left = $x; $card.Tickets.Visible = $true
         } else { $card.Tickets.Visible = $false }
     }
     # Next git round in ~10 s, after a fetch or pull had time to finish.
@@ -823,7 +826,7 @@ public struct PT { public int X; public int Y; }
     # Filters the cards on name, key or git branch. Match is kept in the Tag: Visible is false for all while the window is hidden.
     $applyFilter = {
         $q = $search.Text.Trim()
-        $tabG = $groups | Where-Object Key -eq $state.Tab
+        $tabG = $state.TabGroup
         $body.SuspendLayout()
         foreach ($p in $projects) {
             $w = $state.Work[$p.Key]
@@ -834,7 +837,7 @@ public struct PT { public int X; public int Y; }
         }
         $body.ResumeLayout(); & $relayout
     }
-    $selectTab = { param([string]$Key) $state.Tab = $Key; $script:Cfg.Tab = $Key; $tabBar.Invalidate(); & $renderGroups; & $applyFilter }
+    $selectTab = { param([string]$Key) $state.Tab = $Key; $state.TabGroup = $groups | Where-Object Key -eq $Key; $tabBar.Invalidate(); & $renderGroups; & $applyFilter }
     $setGroup = {
         param([string]$Key, [string]$Group, [bool]$Member)
         $errs = @(Set-DevProjectGroup $Key $Group $Member)
@@ -941,37 +944,45 @@ public struct PT { public int X; public int Y; }
     })
 
     # ---------------- updates ----------------
-    $installUpdate = {
-        $u = $state.Update; if (-not $u) { return }
-        $form.Cursor = 'WaitCursor'; $updateBtn.Tag.Text = 'Bijwerken...'; $updateBtn.Invalidate(); $form.Update()
-        try { Install-DevUpdate $u }
-        catch { $form.Cursor = 'Default'; $updateBtn.Tag.Text = "Bijwerken naar $($u.Version)"; $updateBtn.Invalidate()
-                [void][Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, 'Devmenu bijwerken', 'OK', 'Warning'); return }
-        Start-DevExeDelayed
-        $state.Quit = $true; $form.Close()
+    # Kept in script scope, so a rebuild (text size, editor, other monitor) does not check again or lose the button.
+    if (-not $script:Upd) { $script:Upd = @{ Info = $null; At = [datetime]::MinValue; Job = $null; Handle = $null; Mode = $null } }
+    $showUpdate = {
+        $i = $script:Upd.Info; if (-not $i) { return }
+        $updateBtn.Enabled = $true; Set-KmButtonText $updateBtn "Bijwerken naar $($i.Version)"
+        $updateBtn.Left = $stopAll.Left - $updateBtn.Width - (& $sz 10); $updateBtn.Visible = $true
     }
+    $startUpdateJob = {
+        param([string]$Mode, [scriptblock]$Script, $Arg)
+        $ps = [PowerShell]::Create(); [void]$ps.AddScript($Script).AddArgument($libPath).AddArgument($Arg)
+        $script:Upd.Mode = $Mode; $script:Upd.Job = $ps; $script:Upd.Handle = $ps.BeginInvoke()
+    }
+    $installUpdate = {
+        if (-not $script:Upd.Info -or $script:Upd.Handle) { return }
+        Set-KmButtonText $updateBtn 'Bijwerken...'; $updateBtn.Enabled = $false
+        & $startUpdateJob 'install' { param($lib, $u) $ProgressPreference = 'SilentlyContinue'; . $lib; Install-DevUpdate $u } $script:Upd.Info
+    }
+    & $showUpdate
 
     # ---------------- live log tail + sync status ----------------
     $logTimer = [Windows.Forms.Timer]@{ Interval = 1000 }
     $logTimer.Add_Tick({
         if ($sync.Proc -and $sync.Proc.HasExited) { $syncLbl.Text = Get-SshSyncLast; $sync.Proc = $null }
-        # Update check: at start and every 6 hours, in the background (exe only).
-        if ($state.UpdateHandle -and $state.UpdateHandle.IsCompleted) {
-            try {
-                $u = $state.UpdateJob.EndInvoke($state.UpdateHandle) | Select-Object -First 1
-                if ($u -and $u.Version -ne $state.Update.Version) {
-                    $state.Update = $u; $updateBtn.Tag.Text = "Bijwerken naar $($u.Version)"
-                    $updateBtn.Width = [Windows.Forms.TextRenderer]::MeasureText($updateBtn.Tag.Text, (Get-KmFont 9 'Bold')).Width + (& $sz 46)
-                    $updateBtn.Left = $stopAll.Left - $updateBtn.Width - (& $sz 10); $updateBtn.Visible = $true; $updateBtn.Invalidate()
-                    Show-DevNotice $null "Devmenu $($u.Version) is beschikbaar" 'Klik op Bijwerken onderin het devmenu.'
-                }
-            } catch { }
-            $state.UpdateJob.Dispose(); $state.UpdateJob = $null; $state.UpdateHandle = $null
-        } elseif ($env:DEVMENU_EXE -and -not $state.UpdateHandle -and ((Get-Date) - $state.UpdateAt).TotalHours -ge 6) {
-            $state.UpdateAt = Get-Date
-            $ps = [PowerShell]::Create()
-            [void]$ps.AddScript({ param($lib) . $lib; Get-DevUpdate }).AddArgument($libPath)
-            $state.UpdateJob = $ps; $state.UpdateHandle = $ps.BeginInvoke()
+        # Updates: check at start and every 6 hours (exe only); installing runs in the same background slot.
+        $up = $script:Upd
+        if ($up.Handle -and $up.Handle.IsCompleted) {
+            $res = $null; $err = $null
+            try { $res = $up.Job.EndInvoke($up.Handle) | Select-Object -First 1 } catch { $err = if ($_.Exception.InnerException) { $_.Exception.InnerException } else { $_.Exception } }
+            $up.Job.Dispose(); $up.Job = $null; $up.Handle = $null
+            if ($up.Mode -eq 'install') {
+                if ($err) { & $showUpdate; [void][Windows.Forms.MessageBox]::Show($form, $err.Message, 'Devmenu bijwerken', 'OK', 'Warning') }
+                else { Start-DevExeDelayed; $state.Quit = $true; $form.Close() }
+            } elseif ($res -and $res.Version -ne "$($up.Info.Version)") {
+                $up.Info = $res; & $showUpdate
+                Show-DevNotice $null "Devmenu $($res.Version) is beschikbaar" 'Klik op Bijwerken onderin het devmenu.'
+            }
+        } elseif ($env:DEVMENU_EXE -and -not $up.Handle -and ((Get-Date) - $up.At).TotalHours -ge 6) {
+            $up.At = Get-Date
+            & $startUpdateJob 'check' { param($lib) . $lib; Get-DevUpdate } $null
         }
         # Git (every 30 s), tickets (every 60 s) and .NET detection (once) in a background runspace.
         if ($state.WorkHandle -and $state.WorkHandle.IsCompleted) {
@@ -1065,6 +1076,7 @@ public struct PT { public int X; public int Y; }
     $hideWindow = { & $saveSettings; $form.Hide() }
     $showWindow = {
         param([string]$LogKey)
+        if ($state.DpiMoved) { & $rebuildDpi; return }
         if (-not $form.Visible) { $form.Show() }
         if ($form.WindowState -eq 'Minimized') { $form.WindowState = 'Normal' }
         $form.Activate()
@@ -1082,8 +1094,11 @@ public struct PT { public int X; public int Y; }
         if ($state.Rebuild -eq 'picker') { $script:ReopenPicker = $true }
     })
     # Dragged onto a monitor with another scale: no WinForms scaling; rebuild at the new DPI once the drag ends.
-    $form.Add_DpiChanged({ $_.Cancel = $true; $state.DpiMoved = $true })
-    $form.Add_ResizeEnd({ if ($state.DpiMoved) { $state.Rebuild = 'dpi'; $form.Close() } })
+    # Monitor settings changed while idle: rebuild right away (a hidden window rebuilds when it is shown).
+    $rebuildDpi = { $state.Rebuild = 'dpi'; $form.Close() }
+    $form.Add_DpiChanged({ $_.Cancel = $true; $state.DpiMoved = $true; if (-not $state.Moving -and $form.Visible) { [void]$form.BeginInvoke([Action]{ & $rebuildDpi }) } })
+    $form.Add_ResizeBegin({ $state.Moving = $true })
+    $form.Add_ResizeEnd({ $state.Moving = $false; if ($state.DpiMoved) { & $rebuildDpi } })
     $ctx = [Windows.Forms.ApplicationContext]::new()
     $form.Add_FormClosed({ $script:Gui = $null; $ctx.ExitThread() })   # no tray actions on a disposed window during a rebuild
 

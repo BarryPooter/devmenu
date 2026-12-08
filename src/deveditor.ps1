@@ -179,7 +179,7 @@ function Show-DevProjectEditor($owner, [hashtable]$running = @{}) {
         $l = New-KmLabel $text $x $y 8.5 'text' 'Bold'; $gp.Controls.Add($l)
         if ($hint) { $gp.Controls.Add((New-KmLabel $hint ($x + $l.PreferredWidth + (& $sz 6)) ($y + 1) 7.5 'text-muted')) } }
     $gField = { param($x, $y, $w) $tb = New-KmTextField $x ($y + (& $sz 20)) $w $fh; $gp.Controls.Add($tb.Parent); $tb }
-    & $gCaption 'Naam' 'op de knop boven de kaarten' $fx 0; $gName = & $gField $fx 0 (& $sz 300)
+    & $gCaption 'Naam' 'het tabje boven de kaarten' $fx 0; $gName = & $gField $fx 0 (& $sz 300)
     & $gCaption 'Key' 'a-z, 0-9, -' ($fx + (& $sz 312)) 0; $gKey = & $gField ($fx + (& $sz 312)) 0 (& $sz 190)
     & $gCaption 'Projecten' 'aanvinken; de volgorde is de startvolgorde, stoppen gaat andersom' $fx (& $sz 70)
     $mRowH = & $sz 36; $mTop = & $sz 92
