@@ -25,12 +25,14 @@ static class DevmenuLauncher
         string mode = args.Length == 0 ? "gui" : args[0].ToLowerInvariant();
         if (mode == "--version") { MessageBox.Show("devmenu " + BuildInfo.Version, "Devmenu"); return 0; }
 
-        if (mode == "gui")
+        if (mode == "gui" || mode == "tray")
         {
+            // Already running (possibly hidden in the tray): show that window instead of starting a second one.
             IntPtr w = FindWindow(null, "Devmenu");
             if (w != IntPtr.Zero)
             {
-                if (IsIconic(w)) ShowWindow(w, 9); // SW_RESTORE
+                if (mode == "tray") return 0;
+                ShowWindow(w, IsIconic(w) ? 9 : 5); // SW_RESTORE : SW_SHOW
                 SetForegroundWindow(w);
                 return 0;
             }
@@ -53,9 +55,9 @@ static class DevmenuLauncher
         }
 
         ProcessStartInfo psi;
-        if (mode == "gui")
+        if (mode == "gui" || mode == "tray")
         {
-            psi = new ProcessStartInfo(pwsh, "-NoProfile -WindowStyle Hidden -File " + Quote(script) + " gui");
+            psi = new ProcessStartInfo(pwsh, "-NoProfile -WindowStyle Hidden -File " + Quote(script) + (mode == "tray" ? " gui tray" : " gui"));
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
         }
@@ -67,6 +69,8 @@ static class DevmenuLauncher
             psi = new ProcessStartInfo(pwsh, "-NoProfile -NoExit -File " + Quote(script) + " " + string.Join(" ", rest.ToArray()));
             psi.UseShellExecute = true;
         }
+        // The scripts use this for the "start with Windows" shortcut.
+        Environment.SetEnvironmentVariable("DEVMENU_EXE", Application.ExecutablePath);   // inherited by pwsh
         Process.Start(psi);
         return 0;
     }

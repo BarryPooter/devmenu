@@ -27,42 +27,81 @@ function Import-DevConfig {
 Import-DevConfig
 
 function Get-DevProjects { $script:DevConfig.Projects }
+function Get-DevGroups { $script:DevConfig.Groups | Where-Object { $_ } }   # wrap calls in @()
 
 # ======================= editing projects.psd1 =======================
 
 function ConvertTo-PsdString([string]$s) { "'" + ($s -replace "'", "''") + "'" }
 
-# Serialize the project list back to psd1, keeping the comment header of the existing file.
-function Export-DevConfig($Projects, [string]$Path = $script:ConfigPath) {
+# One project as psd1 lines, indented by $Indent spaces (used for the file and for copy/paste).
+function Format-DevProject($P, [int]$Indent = 8) {
+    $q = { param($s) ConvertTo-PsdString $s }
+    $i0 = ' ' * $Indent; $i1 = ' ' * ($Indent + 4); $i2 = ' ' * ($Indent + 8)
+    $start = ($P.Start | ForEach-Object { & $q $_ }) -join ', '
+    $ports = ($P.Ports | ForEach-Object { [int]$_ }) -join ', '
+    "$i0@{"
+    "${i1}Key = $(& $q $P.Key); Label = $(& $q $P.Label); Host = $(& $q $P.Host)"
+    "${i1}Dir = $(& $q $P.Dir)"
+    "${i1}Desc = $(& $q $P.Desc)"
+    "${i1}Start = @($start); Stop = $(& $q $P.Stop)"
+    "${i1}Ports = @($ports); Docker = $(& $q $P.Docker)"
+    "${i1}Url = $(& $q $P.Url)"
+    $names = @($P.Links.Keys | Sort-Object)
+    if ($names.Count -eq 0) { "${i1}Links = @{}" }
+    elseif ($names.Count -eq 1) { "${i1}Links = @{ $(& $q $names[0]) = $(& $q $P.Links[$names[0]]) }" }
+    else {
+        $w = ($names | Measure-Object Length -Maximum).Maximum + 2
+        "${i1}Links = @{"
+        foreach ($n in $names) { "$i2$((& $q $n).PadRight($w)) = $(& $q $P.Links[$n])" }
+        "$i1}"
+    }
+    "$i0}"
+}
+
+# Serialize projects (and groups) back to psd1, keeping the comment header of the existing file.
+function Export-DevConfig($Projects, [string]$Path = $script:ConfigPath, $Groups = @(Get-DevGroups)) {
     $q = { param($s) ConvertTo-PsdString $s }
     $out = [Collections.Generic.List[string]]::new([string[]]$script:ConfigHeader)
     $out.Add('@{')
     $out.Add("    Distro   = $(& $q $script:DevConfig.Distro)")
     $out.Add('    Projects = @(')
-    foreach ($p in $Projects) {
-        $start = ($p.Start | ForEach-Object { & $q $_ }) -join ', '
-        $ports = ($p.Ports | ForEach-Object { [int]$_ }) -join ', '
-        $out.Add('        @{')
-        $out.Add("            Key = $(& $q $p.Key); Label = $(& $q $p.Label); Host = $(& $q $p.Host)")
-        $out.Add("            Dir = $(& $q $p.Dir)")
-        $out.Add("            Desc = $(& $q $p.Desc)")
-        $out.Add("            Start = @($start); Stop = $(& $q $p.Stop)")
-        $out.Add("            Ports = @($ports); Docker = $(& $q $p.Docker)")
-        $out.Add("            Url = $(& $q $p.Url)")
-        $names = @($p.Links.Keys | Sort-Object)
-        if ($names.Count -eq 0) { $out.Add('            Links = @{}') }
-        elseif ($names.Count -eq 1) { $out.Add("            Links = @{ $(& $q $names[0]) = $(& $q $p.Links[$names[0]]) }") }
-        else {
-            $w = ($names | Measure-Object Length -Maximum).Maximum + 2
-            $out.Add('            Links = @{')
-            foreach ($n in $names) { $out.Add("                $((& $q $n).PadRight($w)) = $(& $q $p.Links[$n])") }
-            $out.Add('            }')
-        }
-        $out.Add('        }')
-    }
+    foreach ($p in $Projects) { foreach ($l in Format-DevProject $p) { $out.Add($l) } }
     $out.Add('    )')
+    if (@($Groups).Count) {
+        # Groups start their members in this order and stop them in reverse.
+        $out.Add('    Groups   = @(')
+        foreach ($g in $Groups) {
+            $out.Add("        @{ Key = $(& $q $g.Key); Label = $(& $q $g.Label); Members = @($(($g.Members | ForEach-Object { & $q $_ }) -join ', ')) }")
+        }
+        $out.Add('    )')
+    }
     $out.Add('}')
     [IO.File]::WriteAllText($Path, ($out -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+}
+
+function Test-DevGroup($G, $AllGroups, $Projects) {
+    $e = [Collections.Generic.List[string]]::new()
+    $name = if ($G.Label) { $G.Label } else { '(nieuwe groep)' }
+    if ($G.Key -notmatch '^[a-z0-9][a-z0-9-]*$') { $e.Add("Groep ${name}: key mag alleen kleine letters, cijfers en - bevatten.") }
+    elseif (@($AllGroups | Where-Object { $_.Key -eq $G.Key }).Count -gt 1) { $e.Add("Groep ${name}: key '$($G.Key)' bestaat al.") }
+    if (-not "$($G.Label)".Trim()) { $e.Add('Een groep heeft geen naam.') }
+    if (@($G.Members).Count -lt 1) { $e.Add("Groep ${name}: kies minstens een project.") }
+    foreach ($m in $G.Members) { if ($m -notin @($Projects.Key)) { $e.Add("Groep ${name}: project '$m' bestaat niet.") } }
+    $e
+}
+
+# A pasted project block -> project hashtable. Import-PowerShellDataFile only accepts data, never code.
+function ConvertFrom-DevProjectText([string]$Text) {
+    $tmp = Join-Path $script:RunDir "paste-$PID.psd1"
+    try {
+        [IO.File]::WriteAllText($tmp, "@{ P = $Text`n}", [Text.UTF8Encoding]::new($false))
+        $p = (Import-PowerShellDataFile $tmp).P
+    } catch { throw 'Geen geldig projectblok: alleen gegevens zijn toegestaan, geen code of variabelen.' }
+    finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+    if ($p -isnot [hashtable] -or -not $p.Key) { throw 'Geen geldig projectblok: verwacht @{ Key = ...; Label = ... }.' }
+    @{ Key = "$($p.Key)"; Label = "$($p.Label)"; Host = $(if ($p.Host) { "$($p.Host)" } else { 'win' }); Dir = "$($p.Dir)"; Desc = "$($p.Desc)"
+       Start = @($p.Start); Stop = "$($p.Stop)"; Ports = @($p.Ports); Docker = $(if ($p.Docker) { "$($p.Docker)" } else { 'none' }); Url = "$($p.Url)"
+       Links = $(if ($p.Links -is [hashtable]) { $p.Links } else { @{} }) }
 }
 
 # Returns Dutch error messages; empty when the project is valid.
@@ -85,11 +124,11 @@ function Test-DevProject($P, $All) {
 }
 
 # Validate, write via a temp file, back up the old file, reload.
-function Save-DevProjects($Projects, [string]$Path = $script:ConfigPath) {
-    $errors = @(foreach ($p in $Projects) { Test-DevProject $p $Projects })
+function Save-DevProjects($Projects, [string]$Path = $script:ConfigPath, $Groups = @(Get-DevGroups)) {
+    $errors = @(foreach ($p in $Projects) { Test-DevProject $p $Projects }) + @(foreach ($g in $Groups) { Test-DevGroup $g $Groups $Projects })
     if ($errors.Count) { return $errors }
     $tmp = "$Path.tmp"
-    Export-DevConfig $Projects $tmp
+    Export-DevConfig $Projects $tmp $Groups
     try { [void](Import-PowerShellDataFile $tmp) } catch { Remove-Item $tmp; return @("Opslaan mislukt: het nieuwe bestand is ongeldig ($($_.Exception.Message)).") }
     Copy-Item $Path "$Path.bak-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
     Move-Item $tmp $Path -Force
@@ -236,7 +275,7 @@ function Get-DevStatus($P, $Docker = $null) {
              elseif ($portsAll -and ($dockerOk -ne $false) -and ($P.Ports.Count -or $dockerOk)) { 'up' }
              else { 'partial' }
     # Running: something of ours is up (own process tree or the project's containers).
-    @{ State = $state; Running = ($procs.Count -gt 0 -or [bool]$dockerOk); Procs = $procs; Detail = ($parts -join ', ') }
+    @{ State = $state; Running = ($procs.Count -gt 0 -or [bool]$dockerOk); Procs = $procs; Detail = ($parts -join ', '); Http = $null }
 }
 
 # ---------- actions ----------
@@ -482,6 +521,94 @@ function Open-DevTickets($P) {
         $inner = "wsl.exe -d $($script:Distro) --cd `"$($P.Dir)`" -- bash -lic `"claude /tickets`""
         if ($wt) { Start-Process $wt -ArgumentList $inner | Out-Null } else { Start-Process cmd.exe -ArgumentList "/c $inner" | Out-Null }
     }
+}
+
+# ======================= groups, health, docker, autostart =======================
+
+# Start members in order (waiting for each main port, max 90 s) or stop them in reverse order.
+function Invoke-DevGroup([string]$Key, [ValidateSet('start', 'stop')][string]$Action) {
+    $g = Get-DevGroups | Where-Object Key -eq $Key
+    if (-not $g) { throw "Unknown group '$Key'" }
+    $members = @($g.Members | ForEach-Object { Get-DevProject $_ })
+    if ($Action -eq 'stop') { [array]::Reverse($members) }
+    foreach ($m in $members) {
+        $running = (Get-DevStatus $m).Running
+        if ($Action -eq 'stop') { if ($running) { Stop-DevProject $m } ; continue }
+        if ($running) { "$($m.Label) draait al."; continue }
+        Start-DevProject $m
+        if ($m.Ports.Count) {
+            $until = (Get-Date).AddSeconds(90)
+            while ((Get-Date) -lt $until -and -not (Test-DevPort $m.Ports[0])) { Start-Sleep -Milliseconds 1000 }
+        }
+    }
+}
+
+# Health check for projects that are up and have a URL: all GETs in parallel, 3 s in total.
+# 5xx or no answer turns the status partial; Http holds the code (0 = no answer). Local certificates are accepted.
+function Add-DevHealth($Projects, [hashtable]$Statuses) {
+    $todo = @($Projects | Where-Object { $Statuses[$_.Key].State -eq 'up' -and $_.Url -match '^https?://' })
+    if (-not $todo.Count) { return }
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $handler.ServerCertificateCustomValidationCallback = [Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
+    $client = [Net.Http.HttpClient]::new($handler); $client.Timeout = [TimeSpan]::FromSeconds(3)
+    try {
+        $tasks = @{}; foreach ($p in $todo) { $tasks[$p.Key] = $client.GetAsync($p.Url, [Net.Http.HttpCompletionOption]::ResponseHeadersRead) }
+        try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($tasks.Values), 3500) } catch { }   # faulted tasks: no answer
+        foreach ($p in $todo) {
+            $t = $tasks[$p.Key]; $s = $Statuses[$p.Key]
+            $s.Http = if ($t.Status -eq 'RanToCompletion') { [int]$t.Result.StatusCode } else { 0 }
+            $s.Detail = (@($s.Detail, $(if ($s.Http) { "HTTP $($s.Http)" } else { 'HTTP geen antwoord' })) | Where-Object { $_ }) -join ', '
+            if ($s.Http -eq 0 -or $s.Http -ge 500) { $s.State = 'partial' }
+        }
+    } finally { $client.Dispose() }
+}
+
+function Remove-DevAnsi([string]$Text) { $Text -replace "\x1b\[[0-9;?]*[A-Za-z]", '' }
+
+# Last lines of a project log (shared read, ANSI codes stripped).
+function Get-DevLogTail([string]$Key, [int]$Count = 20) {
+    $f = Get-DevLogPath $Key
+    if (-not (Test-Path $f)) { return @() }
+    try {
+        $fs = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete')
+        try {
+            $len = [Math]::Min($fs.Length, 16KB); [void]$fs.Seek(-$len, 'End')
+            $buf = [byte[]]::new($len); [void]$fs.Read($buf, 0, $len)
+        } finally { $fs.Dispose() }
+        @((Remove-DevAnsi ([Text.Encoding]::UTF8.GetString($buf))) -split "\r?\n" | Where-Object { $_.Trim() } | Select-Object -Last $Count)
+    } catch { @() }
+}
+
+# Containers and disk use per engine (Docker Desktop and the WSL docker). Read-only.
+function Get-DevDockerOverview {
+    foreach ($eng in @(@{ Id = 'win'; Name = 'Docker Desktop' }, @{ Id = 'wsl'; Name = "WSL ($($script:Distro))" })) {
+        $run = { param($dArgs) if ($eng.Id -eq 'win') { & docker.exe @dArgs 2>$null } else { & wsl.exe -d $script:Distro -- docker @dArgs 2>$null } }
+        $ps = & $run @('ps', '-a', '--size', '--format', '{{json .}}')
+        if ($LASTEXITCODE -ne 0) { @{ Id = $eng.Id; Name = $eng.Name; Up = $false; Containers = @(); Df = @() }; continue }
+        $df = & $run @('system', 'df', '--format', '{{json .}}')
+        @{ Id = $eng.Id; Name = $eng.Name; Up = $true
+           Containers = @($ps | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+           Df = @($df | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) }
+    }
+}
+
+# Removes stopped containers only (never volumes or images).
+function Invoke-DevDockerPrune([ValidateSet('win', 'wsl')][string]$Engine) {
+    $out = if ($Engine -eq 'win') { & docker.exe container prune -f 2>&1 } else { & wsl.exe -d $script:Distro -- docker container prune -f 2>&1 }
+    @($out | ForEach-Object { "$_" })
+}
+
+# Startup-folder shortcut that starts the exe hidden in the tray.
+function Get-DevStartupLink { Join-Path $(if ($env:DEVMENU_STARTUP) { $env:DEVMENU_STARTUP } else { [Environment]::GetFolderPath('Startup') }) 'Devmenu.lnk' }
+
+function Set-DevAutostart([bool]$On) {
+    $lnk = Get-DevStartupLink
+    if (-not $On) { Remove-Item $lnk -ErrorAction SilentlyContinue; return }
+    if (-not $env:DEVMENU_EXE) { return }   # running from source: nothing to start
+    $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+    $sc.TargetPath = $env:DEVMENU_EXE; $sc.Arguments = 'tray'; $sc.WorkingDirectory = Split-Path $env:DEVMENU_EXE
+    $sc.Description = 'Devmenu in het systeemvak'; $sc.Save()
 }
 
 function Invoke-DevAction([string]$Key, [string]$Action) {

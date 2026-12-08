@@ -20,7 +20,7 @@ Windows-only popup/terminal menu to start, stop and open local dev environments 
 
 ## Structure
 
-- `src/` — the scripts embedded in the exe: `devmenu.ps1` (entry, terminal menu), `devlib.ps1` (config, process/status logic), `devgui.ps1` (popup, theme picker, Km* UI helpers), `deveditor.ps1` (project editor)
+- `src/` — the scripts embedded in the exe: `devmenu.ps1` (entry, terminal menu), `devlib.ps1` (config, process/status logic), `devgui.ps1` (popup, theme picker, Km* UI helpers), `deveditor.ps1` (project + group editor, copy/paste), `devtray.ps1` (tray icon, notifications), `devdocker.ps1` (docker overview)
 - `src/samples/` — first-run configs copied to `%LOCALAPPDATA%\devmenu\`
 - `src/ssh-sync/` — `Sync-SshHosts.ps1` (read-only `aws ec2 describe-instances` -> `~/.ssh/config.d/aws.conf`)
 - `launcher/` — `DevmenuLauncher.cs`: extracts the embedded scripts per build to `%LOCALAPPDATA%\devmenu\app\<version>-<hash>\` and runs pwsh
@@ -39,10 +39,13 @@ Windows-only popup/terminal menu to start, stop and open local dev environments 
 - `[Math]::Min(1, $double)` picks the int overload; use `1.0`.
 - A statement line inside `@( ... )` that outputs a 2-element array is unrolled; prefix it with `,`.
 - Test the GUI with in-process `DrawToBitmap` captures, never with synthetic mouse clicks.
+- The popup runs in `Application.Run` and only hides on Esc/X; event handlers (also the tray menu, via `$script:Gui`) reach `Show-DevGuiOnce` locals through PowerShell's dynamic scope.
+- A function returning a one-element array unrolls it to the element (a hashtable then has `.Count` = number of keys): wrap calls like `@(Get-DevGroups)`.
 - The launcher must compile with C# 5 (no string interpolation, no `?.`).
 
 ## Out of scope / don't
 
 - Stop commands must never delete data (`down -v`, `ddev delete`, DB resets); the editor enforces this.
+- Docker cleanup removes stopped containers only, never volumes or images.
 - AWS access stays read-only.
 - Never commit personal configs, IPs, account ids or key names.
