@@ -6,7 +6,7 @@ function New-KmTextField([int]$x, [int]$y, [int]$w, [int]$h, [switch]$Multi) {
     $z = $script:Zoom
     $frame = [Windows.Forms.Panel]@{ Location = [Drawing.Point]::new($x, $y); Size = [Drawing.Size]::new($w, $h); BackColor = [Drawing.Color]::Transparent }
     Set-DoubleBuffer $frame
-    $tb = [Windows.Forms.TextBox]@{ BorderStyle = 'None'; Multiline = [bool]$Multi; AcceptsReturn = [bool]$Multi; WordWrap = $false; Font = (Get-KmFont 9) }
+    $tb = [Windows.Forms.TextBox]@{ BorderStyle = 'None'; Multiline = [bool]$Multi; AcceptsReturn = [bool]$Multi; WordWrap = $false; Font = (Get-KmFont 9 -Control) }
     $tb.Width = $w - [int](22 * $z)
     if ($Multi) { $tb.Location = [Drawing.Point]::new([int](11 * $z), [int](8 * $z)); $tb.Height = $h - [int](16 * $z); $tb.ScrollBars = 'None' }
     else { $tb.Location = [Drawing.Point]::new([int](11 * $z), [int](($h - $tb.PreferredHeight) / 2) + 1) }
@@ -262,10 +262,10 @@ function Show-DevProjectEditor($owner, [hashtable]$running = @{}) {
     $save = New-KmButton 'Opslaan' ([string][char]0xE74E) 'primary' { & $doSave } 'Opslaan en het devmenu opnieuw opbouwen'
     $cancelBtn = New-KmButton 'Annuleren' '' 'secondary' { & $cancel }
     $save.Location = [Drawing.Point]::new($fx + $fw - $save.Width, $btnY); $cancelBtn.Location = [Drawing.Point]::new($save.Left - $cancelBtn.Width - (& $sz 8), $btnY)
-    $errIcon = [Windows.Forms.Label]@{ Text = [string][char]0xE7BA; Font = (Get-KmFont 10 -Icon); AutoSize = $true; BackColor = [Drawing.Color]::Transparent; Visible = $false
+    $errIcon = [Windows.Forms.Label]@{ Text = [string][char]0xE7BA; Font = (Get-KmFont 10 -Icon -Control); AutoSize = $true; BackColor = [Drawing.Color]::Transparent; Visible = $false
                                        Location = [Drawing.Point]::new($fx, $y6 + (& $sz 70)) }
     Register-KmColor $errIcon 'ForeColor' 'danger-ink'
-    $errLbl = [Windows.Forms.Label]@{ AutoSize = $false; Font = (Get-KmFont 8); BackColor = [Drawing.Color]::Transparent; UseMnemonic = $false
+    $errLbl = [Windows.Forms.Label]@{ AutoSize = $false; Font = (Get-KmFont 8 -Control); BackColor = [Drawing.Color]::Transparent; UseMnemonic = $false
                                       Location = [Drawing.Point]::new($fx + (& $sz 22), $y6 + (& $sz 70)); Size = [Drawing.Size]::new($cancelBtn.Left - $fx - (& $sz 30), $btnY + $save.Height - $y6 - (& $sz 70)) }
     Register-KmColor $errLbl 'ForeColor' 'danger-ink'
     $dlg.Controls.AddRange(@($save, $cancelBtn, $errIcon, $errLbl))

@@ -139,15 +139,19 @@ function Get-ViceBand([float]$x, [float]$w) {
 
 # ======================= controls =======================
 
-function Get-KmFont([float]$size, [string]$style = 'Regular', [switch]$Icon, [switch]$Mono) {
+# Fonts are in pixels: GDI+ would scale points with the system DPI, not the DPI of the monitor the window is on.
+# -Control: for a control's Font property. WinForms scales those itself by the monitor DPI, so leave that factor out.
+function Get-KmFont([float]$size, [string]$style = 'Regular', [switch]$Icon, [switch]$Mono, [switch]$Control) {
     $name = if ($Icon) { $script:IconFont } elseif ($Mono) { 'Cascadia Mono' } else { $script:FontName }
-    $k = "$name|$size|$style"
-    if (-not $script:FontCache[$k]) { $script:FontCache[$k] = [Drawing.Font]::new($name, [float]($size * $script:Zoom), [Drawing.FontStyle]$style) }
+    $k = "$name|$size|$style|$Control"
+    $px = $size * 96 / 72 * $script:Zoom
+    if ($Control -and $script:Dpi) { $px /= $script:Dpi }
+    if (-not $script:FontCache[$k]) { $script:FontCache[$k] = [Drawing.Font]::new($name, [float]$px, [Drawing.FontStyle]$style, [Drawing.GraphicsUnit]::Pixel) }
     $script:FontCache[$k]
 }
 
 function New-KmLabel([string]$text, [int]$x, [int]$y, [float]$size = 9, [string]$token = 'text', [string]$style = 'Regular') {
-    $l = [Windows.Forms.Label]@{ Text = $text; Location = [Drawing.Point]::new($x, $y); AutoSize = $true; Font = (Get-KmFont $size $style)
+    $l = [Windows.Forms.Label]@{ Text = $text; Location = [Drawing.Point]::new($x, $y); AutoSize = $true; Font = (Get-KmFont $size $style -Control)
                                  BackColor = [Drawing.Color]::Transparent; UseMnemonic = $false }
     Register-KmColor $l 'ForeColor' $token
     $l
@@ -225,7 +229,7 @@ function New-KmButton([string]$text, [string]$icon, [string]$variant, [scriptblo
 
 # Borderless themed dialog: surface fill with a border, drag anywhere, rounded corners, Esc closes (unless -NoEsc).
 function New-KmDialog([int]$w, [int]$h, [switch]$NoEsc) {
-    $dlg = [Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'CenterParent'; ShowInTaskbar = $false; KeyPreview = $true; Width = $w; Height = $h; Font = (Get-KmFont 9) }
+    $dlg = [Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'CenterParent'; ShowInTaskbar = $false; KeyPreview = $true; Width = $w; Height = $h; Font = (Get-KmFont 9 -Control); AutoScaleMode = 'None' }
     Set-DoubleBuffer $dlg
     $dlg.Add_Shown({ $pref = 2; [void][DevWin]::DwmSetWindowAttribute($this.Handle, 33, [ref]$pref, 4) })
     if (-not $NoEsc) { $dlg.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } }) }
@@ -281,7 +285,7 @@ function Show-KmThemePicker($owner, [scriptblock]$onTheme, [scriptblock]$onSize)
         $P = $script:Pal
         $dlg.BackColor = $P['surface']
         $mk = { param($text, $x, $y, $size, $color, $style = 'Regular')
-            [Windows.Forms.Label]@{ Text = $text; Location = [Drawing.Point]::new($x, $y); AutoSize = $true; Font = (Get-KmFont $size $style); ForeColor = $color; BackColor = [Drawing.Color]::Transparent } }
+            [Windows.Forms.Label]@{ Text = $text; Location = [Drawing.Point]::new($x, $y); AutoSize = $true; Font = (Get-KmFont $size $style -Control); ForeColor = $color; BackColor = [Drawing.Color]::Transparent } }
         $dlg.Controls.Add((& $mk 'Thema kiezen' $pad ([int](18 * $z)) 13 $P['text'] 'Bold'))
         $dlg.Controls.Add((& $mk 'Je keuze wordt meteen toegepast en bewaard.' ($pad + 2) ([int](48 * $z)) 8.5 $P['text-muted']))
         $close = New-KmButton '' ([string][char]0xE711) 'icon' { $dlg.Close() } 'Sluiten (Esc)'
@@ -351,6 +355,8 @@ function Show-KmThemePicker($owner, [scriptblock]$onTheme, [scriptblock]$onSize)
 # -Tray: start hidden in the system tray (autostart). The window then only hides on Esc or X; Afsluiten in the tray menu quits.
 function Show-DevGui([switch]$Tray) {
     $hidden = [bool]$Tray
+    # Sharp text on scaled monitors: draw at the monitor's own DPI (Show-DevGuiOnce scales everything with $script:Zoom).
+    if (-not $script:DpiModeSet) { [void][Windows.Forms.Application]::SetHighDpiMode('PerMonitorV2'); $script:DpiModeSet = $true }
     try {
         do { $again = Show-DevGuiOnce -Hidden:$hidden | Select-Object -Last 1; $hidden = $false } while ($again)   # $false | 'picker' | 'editor'
     } finally { Remove-DevTray }
@@ -363,6 +369,9 @@ function Show-DevGuiOnce([switch]$Hidden) {
 [DllImport("user32.dll")] public static extern bool ReleaseCapture();
 [DllImport("user32.dll")] public static extern int SendMessage(IntPtr h, int msg, int wp, int lp);
 [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
+public struct PT { public int X; public int Y; }
+[DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(PT pt, uint flags);
+[DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr mon, int type, out uint dpiX, out uint dpiY);
 '@
     }
 
@@ -373,11 +382,18 @@ function Show-DevGuiOnce([switch]$Hidden) {
     $script:Cfg = @{ X = $saved.X; Y = $saved.Y; Expanded = @($saved.Expanded | Where-Object { $_ })
                      Theme = $(if ($saved.Theme -and ($script:Themes.Key -contains $saved.Theme)) { $saved.Theme } else { 'keukenmagazijn-light' })
                      TextSize = $(if ($saved.TextSize -in 'klein', 'normaal', 'groot') { $saved.TextSize } else { 'normaal' })
-                     Autostart = $saved.Autostart }
+                     Autostart = $saved.Autostart; Tab = "$($saved.Tab)" }
     # Start with Windows by default (exe only); the tray menu turns it off and that choice is kept.
     # The setting wins over the shortcut: it is rewritten on every start so it follows a moved exe.
     if ($env:DEVMENU_EXE -and $script:Cfg.Autostart -ne $false) { Set-DevAutostart $true; $script:Cfg.Autostart = $true }
-    $script:Zoom = @{ klein = 0.9; normaal = 1.0; groot = 1.125 }[$script:Cfg.TextSize]
+    if ($env:DEVMENU_EXE) { Remove-Item "$($env:DEVMENU_EXE).old" -ErrorAction SilentlyContinue }   # left by an update
+    # Zoom = text size x DPI of the monitor the window opens on (the saved position, else the primary screen).
+    $pt = [DevWin+PT]::new()
+    if ($null -ne $script:Cfg.X) { $pt.X = $script:Cfg.X + 40; $pt.Y = $script:Cfg.Y + 20 }
+    else { $c = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $pt.X = $c.X + $c.Width / 2; $pt.Y = $c.Y + $c.Height / 2 }
+    [uint32]$dpiX = 0; [uint32]$dpiY = 0
+    $script:Dpi = if ([DevWin]::GetDpiForMonitor([DevWin]::MonitorFromPoint($pt, 2), 0, [ref]$dpiX, [ref]$dpiY) -eq 0 -and $dpiX) { $dpiX / 96.0 } else { 1.0 }
+    $script:Zoom = @{ klein = 0.9; normaal = 1.0; groot = 1.125 }[$script:Cfg.TextSize] * $script:Dpi
     $families = [Drawing.Text.InstalledFontCollection]::new().Families.Name
     $script:FontName = if ($families -contains 'Inter') { 'Inter' } else { 'Segoe UI' }
     $script:IconFont = if ($families -contains 'Segoe Fluent Icons') { 'Segoe Fluent Icons' } else { 'Segoe MDL2 Assets' }
@@ -400,10 +416,10 @@ function Show-DevGuiOnce([switch]$Hidden) {
     $projects = @(Get-DevProjects)
     $W = & $sz 1060; $RowH = & $sz 60; $LogH = & $sz 210; $Shadow = 8
     $form = [Windows.Forms.Form]@{ Text = 'Devmenu'; FormBorderStyle = 'None'; Width = $W; Height = 600; StartPosition = 'CenterScreen'
-                                   Font = (Get-KmFont 9); KeyPreview = $true; ShowInTaskbar = $true }
+                                   Font = (Get-KmFont 9 -Control); KeyPreview = $true; ShowInTaskbar = $true; AutoScaleMode = 'None' }
     Set-DoubleBuffer $form
     Register-KmColor $form 'BackColor' 'bg'
-    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false; Quit = $false; StartedAt = @{}
+    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false; Quit = $false; StartedAt = @{}; Tab = ''; DpiMoved = $false; Update = $null; UpdateJob = $null; UpdateHandle = $null; UpdateAt = [datetime]::MinValue
                 Work = @{}; WorkJob = $null; WorkHandle = $null; WorkAt = [datetime]::MinValue; TicketsAt = [datetime]::MinValue }
     $editors = Get-DevEditors
     $drag = { if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($form.Handle, 0xA1, 2, 0) } }
@@ -462,20 +478,40 @@ function Show-DevGuiOnce([switch]$Hidden) {
     $header.Controls.AddRange(@($subtitle, $dockerLbl, $vmLbl, $searchBtn, $editBtn, $themeBtn, $closeBtn, $search.Parent))
     foreach ($c in $header, $subtitle) { $c.Add_MouseDown($drag) }
 
-    # ---------------- groups ----------------
-    $groups = @(Get-DevGroups)
-    $groupRow = [Windows.Forms.FlowLayoutPanel]@{ Dock = 'Top'; Height = (& $sz 52); WrapContents = $false; BackColor = [Drawing.Color]::Transparent
-                                                  Padding = [Windows.Forms.Padding]::new((& $sz 20), (& $sz 14), 0, 0); Visible = $groups.Count -gt 0 }
-    $groupRow.Add_MouseDown($drag)
-    $groupBtns = @{}
-    foreach ($g in $groups) {
-        $b = New-KmButton $g.Label ([string][char]0xE768) 'secondary' { & $groupAction $args[0].Tag.Group }
-        $b.Tag.Group = $g; $b.Tag.Up = $null; $b.Margin = [Windows.Forms.Padding]::new(0, 0, (& $sz 8), 0)
-        $b.Tag.Names = ($g.Members | ForEach-Object { $pr = $projects | Where-Object Key -eq $_; if ($pr) { $pr.Label } else { $_ } }) -join ', '
-        $groupRow.Controls.Add($b); $groupBtns[$g.Key] = $b
-    }
-
     $cardW = $W - (& $sz 40) - [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
+
+    # ---------------- group tabs ----------------
+    # "Alle" plus a tab per group; a group tab shows its members and a start/stop button for the group.
+    $groups = @(Get-DevGroups)
+    if ($groups.Key -contains $script:Cfg.Tab) { $state.Tab = $script:Cfg.Tab }
+    $tabs = @(@{ Key = ''; Label = 'Alle'; Count = $projects.Count }) + @($groups | ForEach-Object { @{ Key = $_.Key; Label = $_.Label; Count = @($_.Members).Count } })
+    $tabBar = [Windows.Forms.Panel]@{ Dock = 'Top'; Height = (& $sz 50); BackColor = [Drawing.Color]::Transparent; Visible = $groups.Count -gt 0; Cursor = 'Hand' }
+    Set-DoubleBuffer $tabBar
+    $tabBar.Tag = @{ Rects = @() }
+    $tabBar.Add_Paint({
+        $P = $script:Pal; $g = $_.Graphics; $z = $script:Zoom; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
+        $x = 20 * $z; $h = $this.Height; $rects = @()
+        foreach ($t in $tabs) {
+            $active = $t.Key -eq $state.Tab
+            $f = Get-KmFont 9.5 $(if ($active) { 'Bold' } else { 'Regular' }); $cf = Get-KmFont 8
+            $w1 = [Windows.Forms.TextRenderer]::MeasureText($t.Label, (Get-KmFont 9.5 'Bold')).Width; $w2 = [Windows.Forms.TextRenderer]::MeasureText("$($t.Count)", $cf).Width
+            $tw = $w1 + $w2 + 6 * $z
+            $tb = [Drawing.SolidBrush]::new($P[$(if ($active) { 'text' } else { 'text-muted' })]); $mb = [Drawing.SolidBrush]::new($P['text-muted'])
+            $g.DrawString($t.Label, $f, $tb, $x, 16 * $z); $g.DrawString("$($t.Count)", $cf, $mb, $x + $w1 + 2 * $z, 19 * $z)
+            $tb.Dispose(); $mb.Dispose()
+            if ($active) { $ab = [Drawing.SolidBrush]::new($P['accent']); $g.FillRectangle($ab, $x, $h - 4 * $z, $tw, 3 * $z); $ab.Dispose() }
+            $rects += , @($x, $tw, $t.Key)
+            $x += $tw + 26 * $z
+        }
+        $this.Tag.Rects = $rects
+        $pen = [Drawing.Pen]::new($P['border']); $g.DrawLine($pen, 20 * $z, $h - 1, $this.Width - 20 * $z, $h - 1); $pen.Dispose()
+    })
+    $tabBar.Add_MouseClick({
+        foreach ($r in $this.Tag.Rects) { if ($_.X -ge $r[0] - 8 * $script:Zoom -and $_.X -le $r[0] + $r[1] + 8 * $script:Zoom) { & $selectTab $r[2]; return } }
+    })
+    $groupBtn = New-KmButton 'Groep stoppen' ([string][char]0xE768) 'secondary' { & $groupAction ($groups | Where-Object Key -eq $state.Tab) }
+    $groupBtn.Location = [Drawing.Point]::new((& $sz 20) + $cardW - $groupBtn.Width, (& $sz 8)); $groupBtn.Visible = $false
+    $tabBar.Controls.Add($groupBtn)
     # ---------------- footer ----------------
     $footer = [Windows.Forms.Panel]@{ Dock = 'Bottom'; Height = (& $sz 66); BackColor = [Drawing.Color]::Transparent }
     Set-DoubleBuffer $footer
@@ -504,7 +540,9 @@ function Show-DevGuiOnce([switch]$Hidden) {
         foreach ($p in $projects) { $s = $state.Status[$p.Key]; if ($s -and $s.Running -and -not $state.Pending[$p.Key]) { & $toggleAction $p.Key } }
     } 'Stopt alle projecten die nu draaien'
     $stopAll.Location = [Drawing.Point]::new((& $sz 20) + $cardW - $stopAll.Width, (& $sz 15))
-    $footer.Controls.AddRange(@($syncBtn, $syncLbl, $stopAll))
+    $updateBtn = New-KmButton 'Bijwerken naar 0.00.00' ([string][char]0xE896) 'primary' { & $installUpdate } 'Nieuwe versie downloaden en het devmenu herstarten'
+    $updateBtn.Location = [Drawing.Point]::new($stopAll.Left - $updateBtn.Width - (& $sz 10), (& $sz 15)); $updateBtn.Visible = $false
+    $footer.Controls.AddRange(@($syncBtn, $syncLbl, $updateBtn, $stopAll))
 
     # ---------------- cards ----------------
     $body = [Windows.Forms.FlowLayoutPanel]@{ Dock = 'Fill'; FlowDirection = 'TopDown'; WrapContents = $false; AutoScroll = $true
@@ -531,14 +569,18 @@ function Show-DevGuiOnce([switch]$Hidden) {
             if ($run -eq $up -and $state.Cards[$k] -and -not $state.Pending[$k]) { $state.Pending[$k] = @{ Since = Get-Date; WasRunning = $run }; & $render $k }
         }
     }
+    # Start/stop button of the group in the current tab.
     $renderGroups = {
-        foreach ($g in $groups) {
-            $b = $groupBtns[$g.Key]; $up = & $groupUp $g
-            if ($up -eq $b.Tag.Up) { continue }
-            $b.Tag.Up = $up; $b.Tag.Icon = [string][char]$(if ($up) { 0xE71A } else { 0xE768 })
-            $script:Tips.SetToolTip($b, $(if ($up) { "Groep stoppen (omgekeerde volgorde): $($b.Tag.Names)" } else { "Groep starten op volgorde: $($b.Tag.Names)" }))
-            $b.Invalidate()
-        }
+        $g = $groups | Where-Object Key -eq $state.Tab
+        $groupBtn.Visible = [bool]$g
+        if (-not $g) { return }
+        $up = & $groupUp $g; $t = $groupBtn.Tag
+        $text = if ($up) { 'Groep stoppen' } else { 'Groep starten' }
+        if ($t.Text -eq $text -and $t.Group -eq $g.Key) { return }
+        $t.Text = $text; $t.Group = $g.Key; $t.Icon = [string][char]$(if ($up) { 0xE71A } else { 0xE768 })
+        $names = ($g.Members | ForEach-Object { $k = $_; $pr = $projects | Where-Object Key -eq $k; if ($pr) { $pr.Label } else { $k } }) -join ', '
+        $script:Tips.SetToolTip($groupBtn, $(if ($up) { "Stopt in omgekeerde volgorde: $names" } else { "Start op volgorde, telkens tot de hoofdpoort luistert: $names" }))
+        $groupBtn.Invalidate()
     }
     $toggleLog = {
         param([string]$Key)
@@ -591,7 +633,7 @@ function Show-DevGuiOnce([switch]$Hidden) {
             $path.Dispose()
         })
         $logBox = [Windows.Forms.TextBox]@{ Multiline = $true; ReadOnly = $true; ScrollBars = 'None'; WordWrap = $true; BorderStyle = 'None'; Visible = $false
-                                            Font = (Get-KmFont 8.5 -Mono); Location = [Drawing.Point]::new((& $sz 18), $RowH); Size = [Drawing.Size]::new($cardW - (& $sz 32), $LogH - (& $sz 12)) }
+                                            Font = (Get-KmFont 8.5 -Mono -Control); Location = [Drawing.Point]::new((& $sz 18), $RowH); Size = [Drawing.Size]::new($cardW - (& $sz 32), $LogH - (& $sz 12)) }
         Register-KmColor $logBox 'BackColor' 'bg'; Register-KmColor $logBox 'ForeColor' 'text'
 
         $portTxt = if ($p.Ports.Count) { ':' + ($p.Ports -join ' :') } else { ($p.Url -replace '^https?://', '') }
@@ -648,7 +690,7 @@ function Show-DevGuiOnce([switch]$Hidden) {
         $spark = [Windows.Forms.Panel]@{ Location = [Drawing.Point]::new($r - (& $sz 390), (& $sz 13)); Size = [Drawing.Size]::new((& $sz 96), (& $sz 16)); BackColor = [Drawing.Color]::Transparent; Visible = $false; Tag = $key }
         Set-DoubleBuffer $spark
         $stats = [Windows.Forms.Label]@{ Location = [Drawing.Point]::new($r - (& $sz 440), (& $sz 33)); Size = [Drawing.Size]::new((& $sz 146), (& $sz 18)); TextAlign = 'MiddleRight'
-                                         Font = (Get-KmFont 8); BackColor = [Drawing.Color]::Transparent; Visible = $false }
+                                         Font = (Get-KmFont 8 -Control); BackColor = [Drawing.Color]::Transparent; Visible = $false }
         Register-KmColor $stats 'ForeColor' 'text-muted'
         $spark.Add_Paint({
             $P = $script:Pal; $h = $state.Hist[$this.Tag]; $g = $_.Graphics; $g.SmoothingMode = 'AntiAlias'
@@ -672,6 +714,15 @@ function Show-DevGuiOnce([switch]$Hidden) {
         & $add 'Logbestand openen' (Get-DevLogPath $key)
         if ($editors.Code) { [void](& $addCmd 'Openen in VS Code' { param($k) Open-DevEditor (Get-DevProject $k) 'code' }) }
         if ($editors.Rider -and $p.Host -eq 'win') { [void](& $addCmd 'Openen in Rider' { param($k) Open-DevEditor (Get-DevProject $k) 'rider' }) }
+        if ($groups.Count) {
+            # Put the project in a group or take it out; saves right away and rebuilds the popup.
+            $sub = [Windows.Forms.ToolStripMenuItem]::new('Groepen')
+            foreach ($g in $groups) {
+                $it = [Windows.Forms.ToolStripMenuItem]::new($g.Label); $it.Checked = $key -in $g.Members; $it.Tag = @{ Key = $key; Group = $g.Key }
+                $it.Add_Click({ & $setGroup $this.Tag.Key $this.Tag.Group (-not $this.Checked) }); [void]$sub.DropDownItems.Add($it)
+            }
+            [void]$menu.Items.Add($sub)
+        }
         [void]$menu.Items.Add('-')
         $gitItems = @(
             (& $addCmd 'Git: fetch' { param($k) Invoke-Launcher $k 'fetch' -Background; & $refreshWorkSoon })
@@ -705,7 +756,7 @@ function Show-DevGuiOnce([switch]$Hidden) {
         $state.Hist[$key] = [Collections.Generic.List[double]]::new()
         $i++
     }
-    $form.Controls.Add($body); $form.Controls.Add($footer); $form.Controls.Add($groupRow); $form.Controls.Add($header)
+    $form.Controls.Add($body); $form.Controls.Add($footer); $form.Controls.Add($tabBar); $form.Controls.Add($header)
 
     # ---------------- rendering ----------------
     $nl = [Globalization.CultureInfo]::GetCultureInfo('nl-NL')
@@ -763,7 +814,7 @@ function Show-DevGuiOnce([switch]$Hidden) {
     # Next git round in ~10 s, after a fetch or pull had time to finish.
     $refreshWorkSoon = { $state.WorkAt = (Get-Date).AddSeconds(-20) }
     $relayout = {
-        $total = $header.Height + $footer.Height + (& $sz 14) + $(if ($groups.Count) { $groupRow.Height } else { 0 })
+        $total = $header.Height + $footer.Height + (& $sz 14) + $(if ($groups.Count) { $tabBar.Height } else { 0 })
         foreach ($c in $state.Cards.Values) { if ($c.Panel.Tag.Match) { $total += $c.Panel.Height + $c.Panel.Margin.Bottom } }
         $form.Height = [Math]::Min($total, [Windows.Forms.Screen]::FromControl($form).WorkingArea.Height - 40)
     }
@@ -772,15 +823,23 @@ function Show-DevGuiOnce([switch]$Hidden) {
     # Filters the cards on name, key or git branch. Match is kept in the Tag: Visible is false for all while the window is hidden.
     $applyFilter = {
         $q = $search.Text.Trim()
+        $tabG = $groups | Where-Object Key -eq $state.Tab
         $body.SuspendLayout()
         foreach ($p in $projects) {
             $w = $state.Work[$p.Key]
             $hay = "$($p.Label) $($p.Key) $(if ($w -and $w.Git) { $w.Git.Branch })"
             $panel = $state.Cards[$p.Key].Panel
-            $panel.Tag.Match = -not $q -or $hay.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0
+            $panel.Tag.Match = (-not $tabG -or $p.Key -in $tabG.Members) -and (-not $q -or $hay.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0)
             $panel.Visible = $panel.Tag.Match
         }
         $body.ResumeLayout(); & $relayout
+    }
+    $selectTab = { param([string]$Key) $state.Tab = $Key; $script:Cfg.Tab = $Key; $tabBar.Invalidate(); & $renderGroups; & $applyFilter }
+    $setGroup = {
+        param([string]$Key, [string]$Group, [bool]$Member)
+        $errs = @(Set-DevProjectGroup $Key $Group $Member)
+        if ($errs.Count) { [void][Windows.Forms.MessageBox]::Show($form, ($errs -join "`n"), 'Groepen', 'OK', 'Warning'); return }
+        $state.Rebuild = 'editor'; $form.Close()
     }
     $openSearch = { $search.Parent.Visible = $true; [void]$search.Focus() }
     $closeSearch = { $search.Text = ''; $search.Parent.Visible = $false; $form.ActiveControl = $null }
@@ -881,10 +940,39 @@ function Show-DevGuiOnce([switch]$Hidden) {
         }
     })
 
+    # ---------------- updates ----------------
+    $installUpdate = {
+        $u = $state.Update; if (-not $u) { return }
+        $form.Cursor = 'WaitCursor'; $updateBtn.Tag.Text = 'Bijwerken...'; $updateBtn.Invalidate(); $form.Update()
+        try { Install-DevUpdate $u }
+        catch { $form.Cursor = 'Default'; $updateBtn.Tag.Text = "Bijwerken naar $($u.Version)"; $updateBtn.Invalidate()
+                [void][Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, 'Devmenu bijwerken', 'OK', 'Warning'); return }
+        Start-DevExeDelayed
+        $state.Quit = $true; $form.Close()
+    }
+
     # ---------------- live log tail + sync status ----------------
     $logTimer = [Windows.Forms.Timer]@{ Interval = 1000 }
     $logTimer.Add_Tick({
         if ($sync.Proc -and $sync.Proc.HasExited) { $syncLbl.Text = Get-SshSyncLast; $sync.Proc = $null }
+        # Update check: at start and every 6 hours, in the background (exe only).
+        if ($state.UpdateHandle -and $state.UpdateHandle.IsCompleted) {
+            try {
+                $u = $state.UpdateJob.EndInvoke($state.UpdateHandle) | Select-Object -First 1
+                if ($u -and $u.Version -ne $state.Update.Version) {
+                    $state.Update = $u; $updateBtn.Tag.Text = "Bijwerken naar $($u.Version)"
+                    $updateBtn.Width = [Windows.Forms.TextRenderer]::MeasureText($updateBtn.Tag.Text, (Get-KmFont 9 'Bold')).Width + (& $sz 46)
+                    $updateBtn.Left = $stopAll.Left - $updateBtn.Width - (& $sz 10); $updateBtn.Visible = $true; $updateBtn.Invalidate()
+                    Show-DevNotice $null "Devmenu $($u.Version) is beschikbaar" 'Klik op Bijwerken onderin het devmenu.'
+                }
+            } catch { }
+            $state.UpdateJob.Dispose(); $state.UpdateJob = $null; $state.UpdateHandle = $null
+        } elseif ($env:DEVMENU_EXE -and -not $state.UpdateHandle -and ((Get-Date) - $state.UpdateAt).TotalHours -ge 6) {
+            $state.UpdateAt = Get-Date
+            $ps = [PowerShell]::Create()
+            [void]$ps.AddScript({ param($lib) . $lib; Get-DevUpdate }).AddArgument($libPath)
+            $state.UpdateJob = $ps; $state.UpdateHandle = $ps.BeginInvoke()
+        }
         # Git (every 30 s), tickets (every 60 s) and .NET detection (once) in a background runspace.
         if ($state.WorkHandle -and $state.WorkHandle.IsCompleted) {
             try {
@@ -960,6 +1048,8 @@ function Show-DevGuiOnce([switch]$Hidden) {
         if (-not ([Windows.Forms.Screen]::AllScreens | Where-Object { $_.WorkingArea.Contains([Drawing.Point]::new($script:Cfg.X + 40, $script:Cfg.Y + 20)) })) { $form.StartPosition = 'CenterScreen' }
     }
     foreach ($k in $script:Cfg.Expanded) { if ($state.Cards[$k]) { & $toggleLog $k } }
+    if ($state.Tab) { & $applyFilter }
+    & $renderGroups
     & $relayout
 
     $form.Add_Shown({
@@ -970,7 +1060,7 @@ function Show-DevGuiOnce([switch]$Hidden) {
     # ---------------- tray: hide, show, quit ----------------
     $saveSettings = {
         @{ X = $form.Left; Y = $form.Top; Expanded = @($state.Expanded.Keys | Where-Object { $state.Expanded[$_] })
-           Theme = $script:Cfg.Theme; TextSize = $script:Cfg.TextSize; Autostart = $script:Cfg.Autostart } | ConvertTo-Json | Set-Content $settingsFile -Encoding utf8
+           Theme = $script:Cfg.Theme; TextSize = $script:Cfg.TextSize; Autostart = $script:Cfg.Autostart; Tab = $state.Tab } | ConvertTo-Json | Set-Content $settingsFile -Encoding utf8
     }
     $hideWindow = { & $saveSettings; $form.Hide() }
     $showWindow = {
@@ -991,6 +1081,9 @@ function Show-DevGuiOnce([switch]$Hidden) {
         $statusTimer.Stop(); $logTimer.Stop()
         if ($state.Rebuild -eq 'picker') { $script:ReopenPicker = $true }
     })
+    # Dragged onto a monitor with another scale: no WinForms scaling; rebuild at the new DPI once the drag ends.
+    $form.Add_DpiChanged({ $_.Cancel = $true; $state.DpiMoved = $true })
+    $form.Add_ResizeEnd({ if ($state.DpiMoved) { $state.Rebuild = 'dpi'; $form.Close() } })
     $ctx = [Windows.Forms.ApplicationContext]::new()
     $form.Add_FormClosed({ $script:Gui = $null; $ctx.ExitThread() })   # no tray actions on a disposed window during a rebuild
 

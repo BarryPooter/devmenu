@@ -35,7 +35,7 @@ function Show-DevDockerOverview($owner) {
     $close = New-KmButton '' ([string][char]0xE711) 'icon' { $dlg.Close() } 'Sluiten (Esc)'
     $close.Location = [Drawing.Point]::new($dlg.Width - $close.Width - (& $sz 14), (& $sz 14)); $dlg.Controls.Add($close)
 
-    $box = [Windows.Forms.TextBox]@{ Multiline = $true; ReadOnly = $true; ScrollBars = 'Vertical'; WordWrap = $false; BorderStyle = 'None'; Font = (Get-KmFont 8.5 -Mono)
+    $box = [Windows.Forms.TextBox]@{ Multiline = $true; ReadOnly = $true; ScrollBars = 'Vertical'; WordWrap = $false; BorderStyle = 'None'; Font = (Get-KmFont 8.5 -Mono -Control)
                                      Location = [Drawing.Point]::new($pad, (& $sz 84)); Size = [Drawing.Size]::new($dlg.Width - 2 * $pad, $dlg.Height - (& $sz 160)); Text = 'Bezig met ophalen...' }
     Register-KmColor $box 'BackColor' 'bg'; Register-KmColor $box 'ForeColor' 'text'
     $dlg.Controls.Add($box)
