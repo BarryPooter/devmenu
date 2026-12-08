@@ -47,7 +47,7 @@ function Show-DevCli {
         Write-Host "`nSSH-servers: $(Get-SshSyncLast)" -ForegroundColor DarkGray
         $sel = Read-Host "Kies een nummer (s = SSH-servers syncen, q = stoppen, enter = verversen)"
         if ($sel -eq 'q') { return }
-        if ($sel -eq 's') { & pwsh -NoProfile -File $SshSync -Target (Get-DevSshTarget $script:StateDir) -Distro $script:Distro; Read-Host "`nenter = terug" | Out-Null; continue }
+        if ($sel -eq 's') { & pwsh -NoProfile -File $SshSync -Distro $script:Distro; Read-Host "`nenter = terug" | Out-Null; continue }
         if (-not ($sel -as [int]) -or [int]$sel -lt 1 -or [int]$sel -gt $projects.Count) { continue }
         $p = $projects[[int]$sel - 1]
         Write-Host "`n$($p.Label) - $($p.Desc)" -ForegroundColor Cyan

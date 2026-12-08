@@ -553,16 +553,16 @@ public struct PT { public int X; public int Y; }
         $pen = [Drawing.Pen]::new($P['border']); $g.DrawLine($pen, 20 * $script:Zoom, 0, $w - 20 * $script:Zoom, 0); $pen.Dispose()
     })
     $footer.Add_MouseDown($drag)
-    $syncBtn = New-KmButton 'SSH-servers' ([string][char]0xE756) 'secondary' { & $openSsh } 'Overzicht van je SSH-servers: zoeken, verbinden en verversen uit AWS (Ctrl+Shift+S)'
-    $syncBtn.Location = [Drawing.Point]::new((& $sz 20), (& $sz 15))
-    $syncLbl = New-KmLabel (Get-SshSyncLast) ($syncBtn.Right + (& $sz 12)) (& $sz 25) 8 'text-muted'
+    $sshBtn = New-KmButton 'SSH-servers' ([string][char]0xE756) 'secondary' { & $openSsh } 'Overzicht van je SSH-servers: zoeken, verbinden en verversen uit AWS (Ctrl+Shift+S)'
+    $sshBtn.Location = [Drawing.Point]::new((& $sz 20), (& $sz 15))
+    $sshLbl = New-KmLabel (Get-SshSyncLast) ($sshBtn.Right + (& $sz 12)) (& $sz 25) 8 'text-muted'
     $stopAll = New-KmButton 'Alles stoppen' ([string][char]0xE71A) 'danger' {
         foreach ($p in $projects) { $s = $state.Status[$p.Key]; if ($s -and $s.Running -and -not $state.Pending[$p.Key]) { & $toggleAction $p.Key } }
     } 'Stopt alle projecten die nu draaien'
     $stopAll.Location = [Drawing.Point]::new((& $sz 20) + $cardW - $stopAll.Width, (& $sz 15))
     $updateBtn = New-KmButton 'Bijwerken naar 0.00.00' ([string][char]0xE896) 'primary' { & $installUpdate } 'Nieuwe versie downloaden en het devmenu herstarten'
     $updateBtn.Location = [Drawing.Point]::new($stopAll.Left - $updateBtn.Width - (& $sz 10), (& $sz 15)); $updateBtn.Visible = $false
-    $footer.Controls.AddRange(@($syncBtn, $syncLbl, $updateBtn, $stopAll))
+    $footer.Controls.AddRange(@($sshBtn, $sshLbl, $updateBtn, $stopAll))
 
     # ---------------- cards ----------------
     $body = [Windows.Forms.FlowLayoutPanel]@{ Dock = 'Fill'; FlowDirection = 'TopDown'; WrapContents = $false; AutoScroll = $true
@@ -886,7 +886,7 @@ public struct PT { public int X; public int Y; }
     $openSsh = {
         if (-not $form.Visible) { & $showWindow }
         Show-DevSshDialog $form $script:Cfg.SshHost $script:Distro { param($t) $script:Cfg.SshHost = $t; & $saveSettings }
-        $syncLbl.Text = Get-SshSyncLast; & $clearHover
+        $sshLbl.Text = Get-SshSyncLast; & $clearHover
     }
     $openEditor = {
         $run = @{}; foreach ($k in $state.Status.Keys) { if ($state.Status[$k].Running) { $run[$k] = $true } }
