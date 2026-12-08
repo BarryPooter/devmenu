@@ -47,9 +47,15 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
 - **Bijwerken**: het devmenu kijkt bij het starten en elke 6 uur of er een nieuwe release is. Is die er, dan klik je op **Bijwerken naar …** onderin. De nieuwe exe wordt gecontroleerd (controlegetal en versie) en het devmenu herstart vanzelf.
 - **Scherp op elk scherm**: het devmenu schaalt mee met de schaal van het scherm waarop het staat, ook als je het naar een ander scherm sleept.
 - **Thema's**: alle 13 thema's uit de KM-huisstijl, met Keukenmagazijn Light als standaard, en de tekstgrootte Klein, Normaal of Groot. Ze staan achter de paletknop.
-- **SSH-servers syncen**:
-  - haalt de draaiende EC2-servers op met de AWS CLI (alleen lezen) en zet ze in `~/.ssh/config.d/aws.conf`;
-  - ssh en [sshm](https://github.com/Gu1llaum-3/sshm) hebben zo altijd de actuele IP's.
+- **SSH-servers**: de knop **SSH-servers** onderin (of `Ctrl+Shift+S`, of het menu in het systeemvak) opent een overzicht van al je servers.
+  - De servers staan per omgeving: Productie (rood, met een waarschuwing), Staging, Test en Overig. De omgeving komt uit de naam, bijvoorbeeld `-prd` of `-staging`.
+  - Je ziet de servers uit AWS én de servers die je zelf in `~/.ssh/config` hebt gezet.
+  - Typ om te zoeken op naam, IP, gebruiker of omgeving. Met de pijltjes kies je een server, `Enter` verbindt. `Shift+Enter` of rechtsklik houdt het venster open.
+  - Verbinden opent een tabblad in Windows Terminal, met de omgeving in de titel en een tabkleur.
+  - **Windows of WSL**: kies bovenin waar ssh draait. Bij WSL gebruikt het devmenu de `~/.ssh/config`, de sleutels en de shell van WSL (de distro uit `projects.psd1`). De keuze wordt bewaard.
+  - **Verversen uit AWS** haalt de draaiende EC2-servers op met de AWS CLI (alleen lezen) en zet ze in `~/.ssh/config.d/aws.conf`, op Windows of in WSL. Zo hebben ssh en [sshm](https://github.com/Gu1llaum-3/sshm) altijd de actuele IP's.
+  - Staat een server al met de hand in je `~/.ssh/config`, dan blijft jouw versie staan en slaat de sync hem over.
+  - Ontbreekt `Include config.d/*.conf` bovenaan je `~/.ssh/config`, dan zet de sync hem erin. De oude config staat dan in `config.devmenu-bak`.
 - **Terminalmenu**: `devmenu.exe cli`.
 
 ## Installeren
@@ -58,7 +64,7 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
 2. Download `devmenu.exe` bij de nieuwste [release](../../releases). Je kunt hem overal neerzetten; hij is portable.
 3. Start hem. Tip: maak een snelkoppeling met een sneltoets, of koppel hem aan een programmeerbare toets.
 
-Voor de SSH-sync heb je ook de AWS CLI nodig (`winget install Amazon.AWSCLI`), met een ingelogd profiel. Zet daarnaast `Include config.d/*.conf` bovenaan je `~/.ssh/config`.
+Voor **Verversen uit AWS** heb je de AWS CLI op Windows nodig (`winget install Amazon.AWSCLI`), met een ingelogd profiel. Het devmenu vindt hem ook als hij net geïnstalleerd is en het devmenu nog niet opnieuw is gestart.
 
 ## Configuratie
 
@@ -68,7 +74,7 @@ Alles van jou staat in `%LOCALAPPDATA%\devmenu\`:
 |---|---|
 | `projects.psd1` | Je projecten. De eerste keer staan er twee voorbeelden en een groep in. Bewerk ze via het potlood. |
 | `ssh-sync.psd1` | AWS-profielen, regio's, de loginnaam per server en welke sleutel bij welk key pair hoort. |
-| `window.json` | Positie van het venster, het thema, de tekstgrootte, het gekozen tabje en of het devmenu met Windows mee start. |
+| `window.json` | Positie van het venster, het thema, de tekstgrootte, het gekozen tabje, of het devmenu met Windows mee start en waar ssh draait (`SshHost`: `win` of `wsl`). |
 | `logs\` | Het log per project. |
 
 De exe pakt zijn scripts uit naar `%LOCALAPPDATA%\devmenu\app\`. Een nieuwe versie ruimt de oude versie zelf op.
