@@ -5,7 +5,7 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
 ## Wat het doet
 
 - **Popup** met een kaartje per project:
-  - een statuslampje: draait, deels/poort bezet of uit;
+  - een statuslampje: draait, deels/poort bezet of uit. Een draaiend project met een URL krijgt ook een HTTP-check: een 5xx-fout of geen antwoord binnen 3 seconden maakt het lampje "deels";
   - een start/stop-knop en een openknop;
   - CPU- en geheugengebruik;
   - een live log om uit te klappen;
@@ -22,11 +22,25 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
     Je krijgt eerst een bevestiging met de exacte mappen.
   - **Openen in een privévenster**, met de standaardbrowser en de juiste vlag, en **Openen in VS Code / Rider** (alleen als ze geïnstalleerd zijn).
   - **Ticketbadge** met het aantal open storybloq-tickets. Een klik opent een terminal met `claude /tickets`.
-- **Toetsen**: `1`-`9` starten of stoppen een project, `Esc` sluit het menu.
+- **Systeemvak**: het devmenu blijft in het systeemvak.
+  - `Esc` of het kruisje verbergt het venster; **Afsluiten** in het menu van het icoon stopt het echt.
+  - Via dat menu start of stop je ook projecten en groepen.
+  - Het start standaard mee met Windows. Dat zet je uit met **Met Windows opstarten** in hetzelfde menu.
+- **Meldingen**: je krijgt een melding als een project vanzelf stopt, of als het 60 seconden na de start nog niet bereikbaar is. Een klik op de melding opent het log van dat project.
+- **Groepen**: start meerdere projecten in één keer, bijvoorbeeld api + frontend.
+  - Ze starten op volgorde: na elk project wacht het devmenu tot de hoofdpoort luistert (maximaal 90 seconden).
+  - Stoppen gaat in omgekeerde volgorde.
+  - De knoppen staan boven de kaarten. Je beheert groepen in de editor, onder **Groepen**.
+- **Zoeken**: met `/` of `Ctrl+K` filter je op naam, key of branch. `Enter` start of stopt de eerste treffer.
+- **Toetsen**: `1`-`9` starten of stoppen een project.
+- **Docker-overzicht**: klik op **Docker actief** in de kop. Je ziet:
+  - de containers en het schijfgebruik van Docker Desktop en WSL;
+  - een knop die alleen gestopte containers opruimt. Volumes, images en databases blijven staan.
 - **Projecten bewerken** via het potlood: toevoegen, wijzigen, de volgorde aanpassen en verwijderen.
   - Elke wijziging wordt gecontroleerd.
   - Een stopcommando dat data verwijdert wordt geweigerd, bijvoorbeeld `down -v`, `ddev delete` of `migrate:fresh`.
   - Bij elke opslag komt er een backup.
+  - Met de knoppen **Kopiëren** en **Plakken** geef je een project door aan een collega, als tekstblok. Plakken leest alleen gegevens, nooit code.
 - **Windows en WSL**:
   - Windows-projecten draaien via `pwsh`;
   - WSL-projecten draaien via bash, met nvm geladen;
@@ -51,9 +65,9 @@ Alles van jou staat in `%LOCALAPPDATA%\devmenu\`:
 
 | Bestand | Inhoud |
 |---|---|
-| `projects.psd1` | Je projecten. De eerste keer staan er twee voorbeelden in. Bewerk ze via het potlood. |
+| `projects.psd1` | Je projecten. De eerste keer staan er twee voorbeelden en een groep in. Bewerk ze via het potlood. |
 | `ssh-sync.psd1` | AWS-profielen, regio's, de loginnaam per server en welke sleutel bij welk key pair hoort. |
-| `window.json` | Positie van het venster, het thema en de tekstgrootte. |
+| `window.json` | Positie van het venster, het thema, de tekstgrootte en of het devmenu met Windows mee start. |
 | `logs\` | Het log per project. |
 
 De exe pakt zijn scripts uit naar `%LOCALAPPDATA%\devmenu\app\`. Een nieuwe versie ruimt de oude versie zelf op.
@@ -61,7 +75,7 @@ De exe pakt zijn scripts uit naar `%LOCALAPPDATA%\devmenu\app\`. Een nieuwe vers
 ## Ontwikkelen
 
 ```powershell
-pwsh ./src/devmenu.ps1 gui      # popup direct vanuit de bron
+pwsh ./src/devmenu.ps1 gui      # popup direct vanuit de bron (mee opstarten werkt alleen vanuit de exe)
 ./build.ps1                     # bouwt dist\devmenu.exe (gebruikt csc.exe van Windows, geen SDK nodig)
 ```
 
