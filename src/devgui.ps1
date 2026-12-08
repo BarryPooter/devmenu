@@ -388,7 +388,9 @@ function Show-DevGuiOnce {
                                    Font = (Get-KmFont 9); KeyPreview = $true; ShowInTaskbar = $true }
     Set-DoubleBuffer $form
     Register-KmColor $form 'BackColor' 'bg'
-    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false }
+    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false
+                Work = @{}; WorkJob = $null; WorkHandle = $null; WorkAt = [datetime]::MinValue; TicketsAt = [datetime]::MinValue }
+    $editors = Get-DevEditors
     $drag = { if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($form.Handle, 0xA1, 2, 0) } }
 
     $form.Add_Paint({
@@ -497,6 +499,15 @@ function Show-DevGuiOnce {
         & $relayout
     }
 
+    $confirmClean = {
+        param([string]$Key)
+        $p = Get-DevProject $Key
+        $targets = @($state.Work[$Key].Dotnet)   # found in the background; Invoke-DevClean checks again before deleting
+        $list = if ($targets.Count) { ($targets | ForEach-Object { "  $_" }) -join "`n" } else { '  (geen bin/obj-mappen gevonden)' }
+        $text = "$($p.Label) stoppen, de .NET build-server afsluiten, deze mappen verwijderen en opnieuw starten?`n`n$list"
+        if ([Windows.Forms.MessageBox]::Show($form, $text, 'Clean & herstart', 'YesNo', 'Question', 'Button2') -eq 'Yes') { Invoke-Launcher $Key 'clean' -Background }
+    }
+
     $i = 0
     foreach ($p in $projects) {
         $key = $p.Key
@@ -575,9 +586,12 @@ function Show-DevGuiOnce {
         $open = New-KmButton '' ([string][char]0xE8A7) 'icon' { Open-DevUrl $args[0].Tag.Url } $p.Url
         $open.Tag.Url = $p.Url; $open.Visible = $false
         $open.Location = [Drawing.Point]::new($r - (& $sz 240), (& $sz 12))
-        $spark = [Windows.Forms.Panel]@{ Location = [Drawing.Point]::new($r - (& $sz 350), (& $sz 13)); Size = [Drawing.Size]::new((& $sz 96), (& $sz 16)); BackColor = [Drawing.Color]::Transparent; Visible = $false; Tag = $key }
+        $private = New-KmButton '' ([string][char]0xED1A) 'icon' { Open-DevPrivate $args[0].Tag.Url } 'Openen in een privévenster (incognito)'
+        $private.Tag.Url = $p.Url; $private.Visible = $false
+        $private.Location = [Drawing.Point]::new($r - (& $sz 280), (& $sz 12))
+        $spark = [Windows.Forms.Panel]@{ Location = [Drawing.Point]::new($r - (& $sz 390), (& $sz 13)); Size = [Drawing.Size]::new((& $sz 96), (& $sz 16)); BackColor = [Drawing.Color]::Transparent; Visible = $false; Tag = $key }
         Set-DoubleBuffer $spark
-        $stats = [Windows.Forms.Label]@{ Location = [Drawing.Point]::new($r - (& $sz 400), (& $sz 33)); Size = [Drawing.Size]::new((& $sz 146), (& $sz 18)); TextAlign = 'MiddleRight'
+        $stats = [Windows.Forms.Label]@{ Location = [Drawing.Point]::new($r - (& $sz 440), (& $sz 33)); Size = [Drawing.Size]::new((& $sz 146), (& $sz 18)); TextAlign = 'MiddleRight'
                                          Font = (Get-KmFont 8); BackColor = [Drawing.Color]::Transparent; Visible = $false }
         Register-KmColor $stats 'ForeColor' 'text-muted'
         $spark.Add_Paint({
@@ -590,13 +604,32 @@ function Show-DevGuiOnce {
             }
         })
 
-        # Right-click menu: links, folder, log file.
+        # Right-click menu: links, folder, log file, editors, git and clean.
         $menu = [Windows.Forms.ContextMenuStrip]@{ ShowImageMargin = $false }
         $add = { param($text, $target) $it = $menu.Items.Add($text); $it.Tag = $target; $it.Add_Click({ Open-DevUrl $this.Tag }) }
+        $addCmd = { param($text, [scriptblock]$do) $it = $menu.Items.Add($text); $it.Tag = @{ Key = $key; Do = $do }; $it.Add_Click({ & $this.Tag.Do $this.Tag.Key }); $it }
         & $add "Openen  $($p.Url)" $p.Url
+        if ($p.Url) { [void](& $addCmd 'Openen in privévenster' { param($k) Open-DevPrivate (Get-DevProject $k).Url }) }
         foreach ($l in ($p.Links.GetEnumerator() | Sort-Object Name)) { & $add "$($l.Name)  $($l.Value)" $l.Value }
-        & $add 'Map openen' $(if ($p.Host -eq 'win') { $p.Dir } else { "\\wsl.localhost\$($script:Distro)" + ($p.Dir -replace '/', '\') })
+        [void]$menu.Items.Add('-')
+        & $add 'Map openen' (Get-DevHostPath $p)
         & $add 'Logbestand openen' (Get-DevLogPath $key)
+        if ($editors.Code) { [void](& $addCmd 'Openen in VS Code' { param($k) Open-DevEditor (Get-DevProject $k) 'code' }) }
+        if ($editors.Rider -and $p.Host -eq 'win') { [void](& $addCmd 'Openen in Rider' { param($k) Open-DevEditor (Get-DevProject $k) 'rider' }) }
+        [void]$menu.Items.Add('-')
+        $gitItems = @(
+            (& $addCmd 'Git: fetch' { param($k) Invoke-Launcher $k 'fetch' -Background; & $refreshWorkSoon })
+            (& $addCmd 'Git: pull (alleen fast-forward)' { param($k) Invoke-Launcher $k 'pull' -Background; & $refreshWorkSoon })
+        )
+        $cleanItem = & $addCmd 'Clean && herstart (.NET)' { param($k) & $confirmClean $k }
+        # Git and clean only show where they apply (known after the first background round).
+        $menu.Tag = @{ Key = $key; Git = $gitItems; Clean = $cleanItem }
+        $menu.Add_Opening({ $w = $state.Work[$this.Tag.Key]; foreach ($it in $this.Tag.Git) { $it.Enabled = [bool]($w -and $w.Git) }; $this.Tag.Clean.Visible = [bool]($w -and $null -ne $w.Dotnet) })
+
+        # Git status and ticket badge on the name line.
+        $gitL = New-KmLabel '' 0 (& $sz 13) 8 'text-muted'; $gitL.Visible = $false
+        $tickets = New-KmButton '0 tickets' ([string][char]0xE8FD) 'ghost' { Open-DevTickets (Get-DevProject $args[0].Tag.Key) } 'Open tickets (storybloq): opent claude /tickets in een terminal'
+        $tickets.Tag.Key = $key; $tickets.Visible = $false; $tickets.Height = & $sz 24; $tickets.Top = & $sz 8
 
         $hoverOn = { $c = $this; while ($c -and -not ($c.Tag -is [hashtable] -and $c.Tag.ContainsKey('Index'))) { $c = $c.Parent }; if ($c -and -not $c.Tag.Hover) { $c.Tag.Hover = $true; $c.Invalidate($true) } }
         $hoverOff = {
@@ -608,11 +641,11 @@ function Show-DevGuiOnce {
             $c.ContextMenuStrip = $menu
             $c.Add_DoubleClick({ & $toggleLog $(if ($this.Tag -is [hashtable]) { $this.Tag.Key } else { $this.Tag }) })
         }
-        foreach ($c in $panel, $nameL, $subL, $expand, $badge, $dot, $action, $open, $spark, $stats) { $c.Add_MouseEnter($hoverOn); $c.Add_MouseLeave($hoverOff) }
+        foreach ($c in $panel, $nameL, $subL, $expand, $badge, $dot, $action, $open, $private, $spark, $stats, $gitL, $tickets) { $c.Add_MouseEnter($hoverOn); $c.Add_MouseLeave($hoverOff) }
 
-        $panel.Controls.AddRange(@($nameL, $subL, $expand, $badge, $dot, $action, $open, $spark, $stats, $logBox))
+        $panel.Controls.AddRange(@($nameL, $subL, $expand, $badge, $dot, $action, $open, $private, $spark, $stats, $gitL, $tickets, $logBox))
         $body.Controls.Add($panel)
-        $state.Cards[$key] = @{ Panel = $panel; Dot = $dot; Action = $action; Open = $open; Spark = $spark; Stats = $stats; LogBox = $logBox; Expand = $expand }
+        $state.Cards[$key] = @{ Panel = $panel; Dot = $dot; Action = $action; Open = $open; Private = $private; Spark = $spark; Stats = $stats; LogBox = $logBox; Expand = $expand; Name = $nameL; Git = $gitL; Tickets = $tickets }
         $state.Hist[$key] = [Collections.Generic.List[double]]::new()
         $i++
     }
@@ -638,7 +671,7 @@ function Show-DevGuiOnce {
             $label = if ($running -and $s.State -eq 'up') { 'Draait' } elseif ($s.State -eq 'partial') { 'Deels / poort bezet' } else { 'Uit' }
             $script:Tips.SetToolTip($card.Dot, "$label - $($s.Detail)")
         }
-        $card.Open.Visible = $running
+        $card.Open.Visible = $running; $card.Private.Visible = $running -and [bool]$card.Private.Tag.Url
         $hasStats = $running -and $null -ne $s.Mem
         $card.Spark.Visible = $hasStats; $card.Stats.Visible = $hasStats
         if ($hasStats) {
@@ -647,6 +680,32 @@ function Show-DevGuiOnce {
         }
         $card.Panel.Invalidate()
     }
+    # Git status and tickets on the name line: "main ●3 ↑1 ↓2" (warning colour when something is open).
+    $renderWork = {
+        param([string]$Key)
+        $card = $state.Cards[$Key]; $w = $state.Work[$Key]; $g = $w.Git
+        $x = $card.Name.Right + (& $sz 10)
+        if ($g) {
+            $txt = $g.Branch
+            if ($g.Changed) { $txt += " $([char]0x25CF)$($g.Changed)" }
+            if ($g.Ahead) { $txt += " $([char]0x2191)$($g.Ahead)" }
+            if ($g.Behind) { $txt += " $([char]0x2193)$($g.Behind)" }
+            $card.Git.Text = $txt
+            $tok = if ($g.Changed -or $g.Ahead -or $g.Behind) { 'warning-ink' } else { 'text-muted' }
+            $card.Git.ForeColor = $script:Pal[$tok]
+            $up = if ($g.Upstream) { "upstream $($g.Upstream): $($g.Ahead) vooruit, $($g.Behind) achter" } else { 'geen upstream' }
+            $script:Tips.SetToolTip($card.Git, "Branch $($g.Branch)`n$($g.Changed) gewijzigd(e) bestand(en)`n$up`n(zonder fetch; rechtsklik voor fetch/pull)")
+            $card.Git.Left = $x; $card.Git.Visible = $true
+            $x = $card.Git.Right + (& $sz 6)
+        } else { $card.Git.Visible = $false }
+        if ($w.Tickets) {
+            $t = $card.Tickets.Tag; $t.Text = "$($w.Tickets) ticket$(if ($w.Tickets -ne 1) { 's' })"
+            $card.Tickets.Width = [Windows.Forms.TextRenderer]::MeasureText($t.Text, (Get-KmFont 9 'Bold')).Width + (& $sz 46)
+            $card.Tickets.Left = $x; $card.Tickets.Visible = $true; $card.Tickets.Invalidate()
+        } else { $card.Tickets.Visible = $false }
+    }
+    # Next git round in ~10 s, after a fetch or pull had time to finish.
+    $refreshWorkSoon = { $state.WorkAt = (Get-Date).AddSeconds(-20) }
     $relayout = {
         $total = $header.Height + $footer.Height + (& $sz 14)
         foreach ($c in $state.Cards.Values) { $total += $c.Panel.Height + $c.Panel.Margin.Bottom }
@@ -659,7 +718,7 @@ function Show-DevGuiOnce {
         $script:Cfg.Theme = $Key
         & $setPalette $Key
         foreach ($e in $script:Themed) { $e.Ctl.($e.Prop) = $script:Pal[$e.Token] }
-        foreach ($p in $projects) { & $render $p.Key }
+        foreach ($p in $projects) { & $render $p.Key; if ($state.Work[$p.Key]) { & $renderWork $p.Key } }
         $dockerLbl.ForeColor = $script:Pal[$(if ($state.DockerOn) { 'success-ink' } else { 'text-muted' })]
         $form.Invalidate($true)
     }
@@ -748,6 +807,36 @@ function Show-DevGuiOnce {
     $logTimer = [Windows.Forms.Timer]@{ Interval = 1000 }
     $logTimer.Add_Tick({
         if ($sync.Proc -and $sync.Proc.HasExited) { $syncLbl.Text = Get-SshSyncLast; $sync.Proc = $null }
+        # Git (every 30 s), tickets (every 60 s) and .NET detection (once) in a background runspace.
+        if ($state.WorkHandle -and $state.WorkHandle.IsCompleted) {
+            try {
+                $res = $state.WorkJob.EndInvoke($state.WorkHandle)[0]
+                foreach ($k in $res.Keys) {
+                    $old = $state.Work[$k]; $new = $res[$k]
+                    if ($null -eq $new.Tickets -and $old) { $new.Tickets = $old.Tickets }
+                    if (-not $new.ContainsKey('Dotnet') -and $old -and $old.ContainsKey('Dotnet')) { $new.Dotnet = $old.Dotnet }
+                    $state.Work[$k] = $new; & $renderWork $k
+                }
+            } catch { }
+            $state.WorkJob.Dispose(); $state.WorkJob = $null; $state.WorkHandle = $null
+        } elseif (-not $state.WorkHandle -and ((Get-Date) - $state.WorkAt).TotalSeconds -ge 30) {
+            $withTickets = ((Get-Date) - $state.TicketsAt).TotalSeconds -ge 60
+            $state.WorkAt = Get-Date; if ($withTickets) { $state.TicketsAt = Get-Date }
+            $ps = [PowerShell]::Create()
+            [void]$ps.AddScript({
+                param($lib, $withTickets, $detect)
+                . $lib
+                $r = @{}
+                foreach ($p in Get-DevProjects) {
+                    $w = @{ Git = (Get-DevGitStatus $p); Tickets = $(if ($withTickets) { Get-DevTicketCount $p }) }
+                    # .NET detection (bin/obj list, $null = no .NET) only until it succeeded once per project.
+                    if ($p.Key -in $detect) { try { $w.Dotnet = Get-DevCleanTargets $p } catch { } }
+                    $r[$p.Key] = $w
+                }
+                $r
+            }).AddArgument($libPath).AddArgument($withTickets).AddArgument(@($projects.Key | Where-Object { -not ($state.Work[$_] -and $state.Work[$_].ContainsKey('Dotnet')) }))
+            $state.WorkJob = $ps; $state.WorkHandle = $ps.BeginInvoke()
+        }
         foreach ($key in @($state.Expanded.Keys | Where-Object { $state.Expanded[$_] })) {
             $f = Get-DevLogPath $key; $box = $state.Cards[$key].LogBox
             if (-not (Test-Path $f)) { continue }

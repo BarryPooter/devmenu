@@ -10,6 +10,18 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
   - CPU- en geheugengebruik;
   - een live log om uit te klappen;
   - een rechtsklikmenu met links, de projectmap en het logbestand.
+- **Werkfuncties per project** (idee van het devmenu van Maurice):
+  - **Git-status** achter de naam, bijvoorbeeld `main ●3 ↑1 ↓2`. De status wordt elke 30 seconden lokaal gelezen, zonder fetch.
+  - **Fetch** en **Pull (alleen fast-forward)** in het rechtsklikmenu. Pull doet hij alleen bij een schone werkmap; hij doet nooit een merge, rebase, reset of push.
+  - **Clean & herstart** voor .NET-projecten:
+    - stoppen;
+    - `dotnet build-server shutdown`;
+    - alleen `bin`/`obj` naast de eigen `.csproj` verwijderen;
+    - opnieuw starten.
+
+    Je krijgt eerst een bevestiging met de exacte mappen.
+  - **Openen in een privévenster**, met de standaardbrowser en de juiste vlag, en **Openen in VS Code / Rider** (alleen als ze geïnstalleerd zijn).
+  - **Ticketbadge** met het aantal open storybloq-tickets. Een klik opent een terminal met `claude /tickets`.
 - **Toetsen**: `1`-`9` starten of stoppen een project, `Esc` sluit het menu.
 - **Projecten bewerken** via het potlood: toevoegen, wijzigen, de volgorde aanpassen en verwijderen.
   - Elke wijziging wordt gecontroleerd.

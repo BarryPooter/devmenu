@@ -332,6 +332,158 @@ function Stop-DevProject($P) {
     "$($P.Label) gestopt."
 }
 
+# ======================= work functions: git, clean, browser, editors, tickets =======================
+
+# Windows-side path of a project folder (WSL folders via \\wsl.localhost).
+function Convert-DevHostPath([string]$HostName, [string]$Dir) {
+    if ($HostName -eq 'win') { $Dir } else { "\\wsl.localhost\$($script:Distro)" + ($Dir -replace '/', '\') }
+}
+function Get-DevHostPath($P) { Convert-DevHostPath $P.Host $P.Dir }
+
+# Dependency and build folders that file searches never enter.
+$script:DevSkipDirs = 'node_modules', '.git', 'bin', 'obj', 'vendor', '.ddev', 'dist'
+
+# Files matching $Include up to $Depth levels deep, skipping $script:DevSkipDirs.
+function Find-DevFiles([string]$Root, [string[]]$Include, [int]$Depth = 4) {
+    $skip = $script:DevSkipDirs
+    $queue = [Collections.Generic.Queue[object]]::new(); $queue.Enqueue(@($Root, 0))
+    while ($queue.Count) {
+        $dir, $level = $queue.Dequeue()
+        foreach ($i in $Include) { Get-ChildItem -LiteralPath $dir -Filter $i -File -ErrorAction SilentlyContinue }
+        if ($level -lt $Depth) {
+            foreach ($d in Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue) { if ($d.Name -notin $skip) { $queue.Enqueue(@($d.FullName, ($level + 1))) } }
+        }
+    }
+}
+
+function Invoke-DevGit($P, [string[]]$GitArgs) {
+    $out = if ($P.Host -eq 'win') { & git.exe -C $P.Dir @GitArgs 2>&1 } else { & wsl.exe -d $script:Distro -e git -C $P.Dir @GitArgs 2>&1 }
+    @($out | ForEach-Object { "$_" })
+}
+
+# Branch, changed files and ahead/behind from local data only (no fetch). $null when it is no git repo.
+function Get-DevGitStatus($P) {
+    $out = Invoke-DevGit $P '--no-optional-locks', 'status', '--porcelain=v2', '--branch'
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $g = @{ Branch = ''; Upstream = ''; Ahead = 0; Behind = 0; Changed = 0 }
+    foreach ($l in $out) {
+        if ($l -match '^# branch\.head (.+)$') { $g.Branch = $Matches[1] }
+        elseif ($l -match '^# branch\.upstream (.+)$') { $g.Upstream = $Matches[1] }
+        elseif ($l -match '^# branch\.ab \+(\d+) -(\d+)$') { $g.Ahead = [int]$Matches[1]; $g.Behind = [int]$Matches[2] }
+        elseif ($l -match '^[12u?] ') { $g.Changed++ }
+    }
+    $g
+}
+
+# Fetch, or pull fast-forward only with a clean working tree. Never merge, rebase, reset or push.
+function Invoke-DevGitSync($P, [ValidateSet('fetch', 'pull')][string]$Mode) {
+    Write-DevLog $P.Key "> git $Mode$(if ($Mode -eq 'pull') { ' --ff-only' })"
+    $g = Get-DevGitStatus $P
+    if (-not $g) { $msg = 'Geen git-repo.'; Write-DevLog $P.Key $msg; return $msg }
+    if ($Mode -eq 'pull' -and $g.Changed) {
+        $msg = "Pull overgeslagen: $($g.Changed) gewijzigd(e) bestand(en) in de werkmap."
+        Write-DevLog $P.Key $msg; return $msg
+    }
+    $out = Invoke-DevGit $P $(if ($Mode -eq 'pull') { 'pull', '--ff-only' } else { 'fetch' })
+    $ok = $LASTEXITCODE -eq 0
+    foreach ($l in $out) { Write-DevLog $P.Key "  $l" }
+    $msg = "git $Mode $(if ($ok) { 'gelukt' } else { 'mislukt' })."
+    Write-DevLog $P.Key $msg; $msg
+}
+
+# bin/obj folders next to the project's own .csproj files; $null for a non-.NET project.
+function Get-DevCleanTargets($P) {
+    if ($P.Host -eq 'wsl') {
+        # Walking a WSL tree over \\wsl.localhost is slow; let find do it inside WSL.
+        $prune = @('('; $script:DevSkipDirs | ForEach-Object { '-name', $_, '-o' } | Select-Object -SkipLast 1; ')')
+        $found = & wsl.exe -d $script:Distro -e find $P.Dir -maxdepth 5 @prune -prune -o -name '*.csproj' -printf '%h\n' 2>$null
+        $projDirs = @($found | Where-Object { $_ } | Sort-Object -Unique | ForEach-Object { Convert-DevHostPath 'wsl' $_ })
+    } else {
+        $projDirs = @(Find-DevFiles $P.Dir '*.csproj' | ForEach-Object DirectoryName | Sort-Object -Unique)
+    }
+    if (-not $projDirs.Count) { return $null }
+    # Unary comma: a .NET project without build output still returns an (empty) array, not $null.
+    $dirs = foreach ($pd in $projDirs) { foreach ($n in 'bin', 'obj') { $d = Join-Path $pd $n; if (Test-Path -LiteralPath $d) { $d } } }
+    , @($dirs | Sort-Object -Unique)
+}
+
+function Invoke-DevClean($P) {
+    $targets = Get-DevCleanTargets $P
+    if ($null -eq $targets) { $msg = 'Geen .NET-project: niets opgeschoond.'; Write-DevLog $P.Key $msg; return $msg }
+    Stop-DevProject $P | Out-Null
+    if ($P.Host -eq 'win') { & dotnet build-server shutdown *> $null } else { & wsl.exe -d $script:Distro -- bash -lc 'dotnet build-server shutdown' *> $null }
+    $removed = 0
+    foreach ($t in $targets) {
+        # Only folders named bin/obj inside the project folder.
+        if ((Split-Path $t -Leaf) -notin 'bin', 'obj' -or -not $t.StartsWith((Get-DevHostPath $P), 'OrdinalIgnoreCase')) { continue }
+        try { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction Stop; $removed++ } catch { }
+    }
+    $msg = Start-DevProject $P
+    Write-DevLog $P.Key "Clean: build-server gestopt, $removed van $($targets.Count) bin/obj-map(pen) verwijderd, opnieuw gestart."
+    $msg
+}
+
+# Number of open/in-progress storybloq tickets; 0 without .story.
+function Get-DevTicketCount($P) {
+    $dir = Join-Path (Get-DevHostPath $P) '.story\tickets'
+    if (-not (Test-Path -LiteralPath $dir)) { return 0 }
+    # A text match instead of parsing every file: one read per ticket, also over \\wsl.localhost.
+    @(Select-String -Path (Join-Path $dir '*.json') -Pattern '"status"\s*:\s*"(open|inprogress)"' -List -ErrorAction SilentlyContinue).Count
+}
+
+# Default browser with its private-window flag; falls back to Edge InPrivate.
+function Get-DevPrivateBrowser {
+    $progId = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction SilentlyContinue).ProgId
+    $cmd = if ($progId) { (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\$progId\shell\open\command" -ErrorAction SilentlyContinue).'(default)' }
+    $exe = if ($cmd -match '^"([^"]+)"') { $Matches[1] } elseif ($cmd) { ($cmd -split ' ')[0] }
+    $flag = switch -Regex ("$exe") { 'firefox' { '-private-window' } 'msedge' { '--inprivate' } 'opera' { '--private' } 'chrome|brave|vivaldi|chromium' { '--incognito' } default { $null } }
+    if (-not $flag -or -not (Test-Path -LiteralPath "$exe")) {
+        $exe = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+        $flag = '--inprivate'
+    }
+    @{ Exe = $exe; Flag = $flag }
+}
+
+function Open-DevPrivate([string]$Url) {
+    $b = Get-DevPrivateBrowser
+    if ($b.Exe) { Start-Process $b.Exe -ArgumentList $b.Flag, $Url | Out-Null }
+}
+
+# Installed editors (path or $null), looked up once per session.
+function Get-DevEditors {
+    if ($script:DevEditors) { return $script:DevEditors }
+    $first = { param($list) $list | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1 }
+    $code = & $first @((Get-Command code.cmd -ErrorAction SilentlyContinue).Source, "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd", "$env:ProgramFiles\Microsoft VS Code\bin\code.cmd")
+    $rider = & $first @(@((Get-Command rider64.exe -ErrorAction SilentlyContinue).Source, "$env:LOCALAPPDATA\JetBrains\Toolbox\scripts\rider.cmd") +
+                        @(Get-ChildItem "$env:ProgramFiles\JetBrains\*Rider*\bin\rider64.exe", "$env:LOCALAPPDATA\Programs\*Rider*\bin\rider64.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object FullName))
+    $script:DevEditors = @{ Code = $code; Rider = $rider }
+    $script:DevEditors
+}
+
+function Open-DevEditor($P, [ValidateSet('code', 'rider')][string]$Editor) {
+    $e = Get-DevEditors
+    if ($Editor -eq 'code') {
+        $args2 = if ($P.Host -eq 'wsl') { "--remote wsl+$($script:Distro) `"$($P.Dir)`"" } else { "`"$($P.Dir)`"" }
+        Start-Process $e.Code -ArgumentList $args2 -WindowStyle Hidden | Out-Null
+    } else {
+        $sln = Find-DevFiles $P.Dir '*.sln', '*.slnx' 2 | Select-Object -First 1
+        Start-Process $e.Rider -ArgumentList "`"$(if ($sln) { $sln.FullName } else { $P.Dir })`"" | Out-Null
+    }
+}
+
+# Terminal in the project folder running `claude "/tickets"`.
+function Open-DevTickets($P) {
+    $wt = (Get-Command wt.exe -ErrorAction SilentlyContinue).Source
+    if ($P.Host -eq 'win') {
+        $inner = "pwsh -NoExit -Command `"claude '/tickets'`""
+        if ($wt) { Start-Process $wt -ArgumentList "-d `"$($P.Dir)`" $inner" | Out-Null }
+        else { Start-Process pwsh -WorkingDirectory $P.Dir -ArgumentList '-NoExit', '-Command', "claude '/tickets'" | Out-Null }
+    } else {
+        $inner = "wsl.exe -d $($script:Distro) --cd `"$($P.Dir)`" -- bash -lic `"claude /tickets`""
+        if ($wt) { Start-Process $wt -ArgumentList $inner | Out-Null } else { Start-Process cmd.exe -ArgumentList "/c $inner" | Out-Null }
+    }
+}
+
 function Invoke-DevAction([string]$Key, [string]$Action) {
     $p = Get-DevProject $Key
     switch ($Action) {
@@ -339,6 +491,9 @@ function Invoke-DevAction([string]$Key, [string]$Action) {
         'stop'   { Stop-DevProject $p }
         'status' { $s = Get-DevStatus $p; "$($p.Label): $($s.State) ($($s.Detail))" }
         'logs'   { $l = Get-DevLogPath $Key; if (Test-Path $l) { Get-Content $l -Tail 80 } else { 'Nog geen log.' } }
-        default  { throw "Unknown action '$Action' (start|stop|status|logs)" }
+        'fetch'  { Invoke-DevGitSync $p 'fetch' }
+        'pull'   { Invoke-DevGitSync $p 'pull' }
+        'clean'  { Invoke-DevClean $p }
+        default  { throw "Unknown action '$Action' (start|stop|status|logs|fetch|pull|clean)" }
     }
 }
