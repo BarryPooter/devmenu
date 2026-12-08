@@ -1,0 +1,81 @@
+<#
+.SYNOPSIS
+  Devmenu: start, stop and open local dev environments.
+.EXAMPLE
+  devmenu                     # terminal menu
+  devmenu gui                 # popup window
+  devmenu status              # status of all projects
+  devmenu kmservice start     # direct action (start|stop|status|logs)
+#>
+param([string]$Arg1, [string]$Arg2)
+
+. (Join-Path $PSScriptRoot 'devlib.ps1')
+
+# Runs `devmenu.ps1 <key> <action>` in its own pwsh process, so the menu stays responsive.
+function Invoke-Launcher([string]$Key, [string]$Action, [switch]$Background) {
+    if ($Background) {
+        Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-File', $PSCommandPath, $Key, $Action -WindowStyle Hidden | Out-Null
+    } else {
+        & pwsh -NoProfile -NonInteractive -File $PSCommandPath $Key $Action
+    }
+}
+
+function Open-DevUrl([string]$Url) { Start-Process $Url | Out-Null }
+
+$SshSync    = Join-Path $PSScriptRoot 'ssh-sync\Sync-SshHosts.ps1'
+$SshSyncLog = Join-Path $script:StateDir 'ssh-sync.log'
+function Get-SshSyncLast { if (Test-Path $SshSyncLog) { (Get-Content $SshSyncLog -Tail 1) } else { 'Nog niet gesynct.' } }
+
+# ======================= terminal menu =======================
+
+function Show-DevCli {
+    $projects = @(Get-DevProjects)
+    $icon = @{ up = '[*]'; partial = '[~]'; down = '[ ]' }
+    $color = @{ up = 'Green'; partial = 'Yellow'; down = 'DarkGray' }
+    while ($true) {
+        Clear-Host
+        Write-Host 'Devmenu' -ForegroundColor Cyan
+        $docker = Get-DevDockerSnapshot
+        for ($i = 0; $i -lt $projects.Count; $i++) {
+            $p = $projects[$i]; $s = Get-DevStatus $p $docker
+            Write-Host ("{0,2}. {1} " -f ($i + 1), $icon[$s.State]) -NoNewline -ForegroundColor $color[$s.State]
+            Write-Host ("{0,-24} {1,-34} {2}" -f $p.Label, $p.Url, $s.Detail)
+        }
+        Write-Host "`nSSH-servers: $(Get-SshSyncLast)" -ForegroundColor DarkGray
+        $sel = Read-Host "Kies een nummer (s = SSH-servers syncen, q = stoppen, enter = verversen)"
+        if ($sel -eq 'q') { return }
+        if ($sel -eq 's') { & pwsh -NoProfile -File $SshSync; Read-Host "`nenter = terug" | Out-Null; continue }
+        if (-not ($sel -as [int]) -or [int]$sel -lt 1 -or [int]$sel -gt $projects.Count) { continue }
+        $p = $projects[[int]$sel - 1]
+        Write-Host "`n$($p.Label) - $($p.Desc)" -ForegroundColor Cyan
+        Write-Host "Map: $($p.Dir)   Start: $($p.Start -join ' ; ')"
+        $links = @($p.Links.GetEnumerator() | Sort-Object Name)
+        $a = Read-Host '[s]tart  s[t]op  [o]pen  [l]og  [k]links  (enter = terug)'
+        switch ($a) {
+            's' { Invoke-Launcher $p.Key start }
+            't' { Invoke-Launcher $p.Key stop }
+            'o' { Open-DevUrl $p.Url }
+            'l' { Invoke-Launcher $p.Key logs }
+            'k' {
+                for ($j = 0; $j -lt $links.Count; $j++) { Write-Host (" {0}. {1,-10} {2}" -f ($j + 1), $links[$j].Name, $links[$j].Value) }
+                $l = Read-Host 'Welke link'
+                if ($l -as [int] -and [int]$l -ge 1 -and [int]$l -le $links.Count) { Open-DevUrl $links[[int]$l - 1].Value }
+            }
+        }
+        if ($a -in 's', 't', 'l') { Read-Host "`nenter = terug" | Out-Null }
+    }
+}
+
+# ======================= popup window =======================
+
+. (Join-Path $PSScriptRoot 'devgui.ps1')
+. (Join-Path $PSScriptRoot 'deveditor.ps1')
+
+# ======================= entry =======================
+
+switch ($Arg1) {
+    ''       { Show-DevCli }
+    'gui'    { Show-DevGui }
+    'status' { $d = Get-DevDockerSnapshot; foreach ($p in Get-DevProjects) { $s = Get-DevStatus $p $d; '{0,-16} {1,-8} {2}' -f $p.Key, $s.State, $s.Detail } }
+    default  { Invoke-DevAction -Key $Arg1 -Action $(if ($Arg2) { $Arg2 } else { 'status' }) }
+}

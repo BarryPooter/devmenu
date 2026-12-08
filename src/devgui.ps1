@@ -1,0 +1,803 @@
+# Devmenu popup in the Het Keukenmagazijn house style (13 themes + theme picker).
+# Dot-sourced by devmenu.ps1 (needs devlib.ps1, Invoke-Launcher, Open-DevUrl, $SshSync, Get-SshSyncLast).
+# Theme data comes unchanged from the km-huisstijl repo: km\themas.json (labels) and km\km-thema.css (tokens).
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+
+# ======================= theme data =======================
+
+function ConvertTo-Oklab([Drawing.Color]$c) {
+    $lin = { param($v) $v = $v / 255.0; if ($v -le 0.04045) { $v / 12.92 } else { [Math]::Pow(($v + 0.055) / 1.055, 2.4) } }
+    $r = & $lin $c.R; $g = & $lin $c.G; $b = & $lin $c.B
+    $l = [Math]::Cbrt(0.4122214708 * $r + 0.5363325363 * $g + 0.0514459929 * $b)
+    $m = [Math]::Cbrt(0.2119034982 * $r + 0.6806995451 * $g + 0.1073969566 * $b)
+    $s = [Math]::Cbrt(0.0883024619 * $r + 0.2817188376 * $g + 0.6299787005 * $b)
+    @((0.2104542553 * $l + 0.7936177850 * $m - 0.0040720468 * $s),
+      (1.9779984951 * $l - 2.4285922050 * $m + 0.4505937099 * $s),
+      (0.0259040371 * $l + 0.7827717662 * $m - 0.8086757660 * $s))
+}
+
+function ConvertFrom-Oklab([double[]]$lab) {
+    $l = [Math]::Pow($lab[0] + 0.3963377774 * $lab[1] + 0.2158037573 * $lab[2], 3)
+    $m = [Math]::Pow($lab[0] - 0.1055613458 * $lab[1] - 0.0638541728 * $lab[2], 3)
+    $s = [Math]::Pow($lab[0] - 0.0894841775 * $lab[1] - 1.2914855480 * $lab[2], 3)
+    $gam = { param($v) $v = if ($v -le 0.0031308) { 12.92 * $v } else { 1.055 * [Math]::Pow($v, 1 / 2.4) - 0.055 }; [int][Math]::Round([Math]::Min(1.0, [Math]::Max(0.0, $v)) * 255) }
+    [Drawing.Color]::FromArgb((& $gam (4.0767416621 * $l - 3.3077115913 * $m + 0.2309699292 * $s)),
+                              (& $gam (-1.2684380046 * $l + 2.6097574011 * $m - 0.3413193965 * $s)),
+                              (& $gam (-0.0041960863 * $l - 0.7034186147 * $m + 1.7076147010 * $s)))
+}
+
+# CSS color-mix(in oklab, A p%, B)
+function Get-OklabMix([Drawing.Color]$a, [double]$pct, [Drawing.Color]$b) {
+    $x = ConvertTo-Oklab $a; $y = ConvertTo-Oklab $b; $t = $pct / 100
+    ConvertFrom-Oklab @(($x[0] * $t + $y[0] * (1 - $t)), ($x[1] * $t + $y[1] * (1 - $t)), ($x[2] * $t + $y[2] * (1 - $t)))
+}
+
+function Get-KmThemes {
+    $dir = Join-Path $PSScriptRoot 'km'
+    $meta = Get-Content (Join-Path $dir 'themas.json') -Raw | ConvertFrom-Json
+    $css = Get-Content (Join-Path $dir 'km-thema.css') -Raw
+    # Derived tokens (accent scale, -soft, -ink) are color-mix rules in the css; read them once.
+    $mixes = [regex]::Matches($css, '--km-([\w-]+):\s*color-mix\(in oklab,\s*var\(--km-([\w-]+)\)\s*(\d+)%,\s*var\(--km-([\w-]+)\)\)')
+    $themes = foreach ($t in $meta.themas) {
+        $block = [regex]::Match($css, 'html\[data-theme="' + [regex]::Escape($t.key) + '"\]\s*\{([^}]*)\}').Groups[1].Value
+        $tok = @{}
+        foreach ($m in [regex]::Matches($block, '--km-([\w-]+):\s*(#[0-9a-fA-F]{6})')) { $tok[$m.Groups[1].Value] = [Drawing.ColorTranslator]::FromHtml($m.Groups[2].Value) }
+        for ($pass = 0; $pass -lt 3; $pass++) {
+            foreach ($m in $mixes) {
+                $n = $m.Groups[1].Value; $a = $tok[$m.Groups[2].Value]; $b = $tok[$m.Groups[4].Value]
+                if (-not $tok.ContainsKey($n) -and $a -and $b) { $tok[$n] = Get-OklabMix $a ([double]$m.Groups[3].Value) $b }
+            }
+        }
+        [pscustomobject]@{ Key = $t.key; Label = $t.label; Desc = $t.omschrijving; Mode = $t.mode; Group = $t.groep; T = $tok }
+    }
+    # Keukenmagazijn themes first (Light = default), then the rest in file order.
+    @($themes | Where-Object Group -eq 'km') + @($themes | Where-Object Group -ne 'km')
+}
+
+# ======================= drawing helpers =======================
+
+function New-RoundPath([float]$x, [float]$y, [float]$w, [float]$h, [float]$rad) {
+    $p = [Drawing.Drawing2D.GraphicsPath]::new()
+    $d = [Math]::Min($rad * 2, [Math]::Min($w, $h))
+    if ($d -le 0) { $p.AddRectangle([Drawing.RectangleF]::new($x, $y, $w, $h)); return $p }
+    $p.AddArc($x, $y, $d, $d, 180, 90); $p.AddArc($x + $w - $d, $y, $d, $d, 270, 90)
+    $p.AddArc($x + $w - $d, $y + $h - $d, $d, $d, 0, 90); $p.AddArc($x, $y + $h - $d, $d, $d, 90, 90)
+    $p.CloseFigure(); $p
+}
+
+function Set-DoubleBuffer($ctl) {
+    $ctl.GetType().GetProperty('DoubleBuffered', [Reflection.BindingFlags]'NonPublic,Instance').SetValue($ctl, $true)
+}
+
+function Get-Alpha([Drawing.Color]$c, [int]$a) { [Drawing.Color]::FromArgb($a, $c) }
+
+# Soft drop shadow approximating the css box-shadows.
+function Add-KmShadow($g, [float]$x, [float]$y, [float]$w, [float]$h, [float]$rad, [string]$kind) {
+    $layers = switch ($kind) {
+        'sm'   { @(@(1, 0, 22), @(2, 1, 10)) }
+        'md'   { @(@(2, 0, 20), @(4, 2, 12), @(6, 3, 6)) }
+        'vice' { @(@(4, 2, 18), @(8, 5, 12), @(12, 8, 7)) }
+    }
+    $base = if ($kind -eq 'vice') { [Drawing.Color]::FromArgb(106, 63, 181) } else { [Drawing.Color]::Black }
+    foreach ($l in $layers) {
+        $p = New-RoundPath ($x - $l[1] / 2) ($y + $l[0]) ($w + $l[1]) $h ($rad + $l[1] / 2)
+        $br = [Drawing.SolidBrush]::new((Get-Alpha $base $l[2])); $g.FillPath($br, $p); $br.Dispose(); $p.Dispose()
+    }
+}
+
+function Add-Quad($path, [Drawing.PointF]$p0, [float]$cx, [float]$cy, [float]$x, [float]$y) {
+    $c1 = [Drawing.PointF]::new($p0.X + 2 / 3 * ($cx - $p0.X), $p0.Y + 2 / 3 * ($cy - $p0.Y))
+    $c2 = [Drawing.PointF]::new($x + 2 / 3 * ($cx - $x), $y + 2 / 3 * ($cy - $y))
+    $path.AddBezier($p0, $c1, $c2, [Drawing.PointF]::new($x, $y)); [Drawing.PointF]::new($x, $y)
+}
+
+# Vice City extra: sun, skyline, palms and water (port of the svg in km-componenten.css, 260x150, opacity .5).
+function Draw-ViceSkyline($g, [float]$ox, [float]$oy, [float]$scale) {
+    $st = $g.Save()
+    $g.TranslateTransform($ox, $oy); $g.ScaleTransform($scale, $scale)
+    $a = 128
+    $sun = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.PointF]::new(0, 50), [Drawing.PointF]::new(0, 134),
+        [Drawing.Color]::FromArgb($a, 255, 179, 107), [Drawing.Color]::FromArgb($a, 232, 69, 143))
+    $g.FillEllipse($sun, 88, 50, 84, 84); $sun.Dispose()
+    $bld = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb($a, 180, 143, 214))
+    foreach ($r in @(@(72, 84, 14, 44), @(88, 62, 16, 66), @(106, 90, 12, 38), @(120, 48, 16, 80), @(125, 40, 6, 8), @(138, 72, 20, 56), @(160, 94, 12, 34), @(174, 66, 16, 62))) {
+        $g.FillRectangle($bld, $r[0], $r[1], $r[2], $r[3])
+    }
+    $bld.Dispose()
+    $palmCol = [Drawing.Color]::FromArgb($a, 107, 63, 143)
+    $leaves = @(@(-16, -14, -36, -6, -16, -10, 0, 2), @(-10, -22, -26, -26, -8, -18, -2, 2), @(10, -24, 28, -26, 12, -16, 2, 2),
+                @(20, -12, 38, -2, 18, -6, 0, 2), @(-6, 6, -20, 18, -8, 6, 0, 2), @(8, 6, 22, 16, 8, 4, 0, 2))
+    foreach ($palm in @(@(40, 72, 1), @(198, 94, 0.65), @(228, 60, 1.15))) {
+        $ps = $g.Save(); $g.TranslateTransform($palm[0], $palm[1]); $g.ScaleTransform($palm[2], $palm[2])
+        $trunk = [Drawing.Drawing2D.GraphicsPath]::new(); [void](Add-Quad $trunk ([Drawing.PointF]::new(-6, 72)) -10 36 0 0)
+        $pen = [Drawing.Pen]::new($palmCol, 4); $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $g.DrawPath($pen, $trunk); $pen.Dispose(); $trunk.Dispose()
+        $br = [Drawing.SolidBrush]::new($palmCol)
+        foreach ($l in $leaves) {
+            $p = [Drawing.Drawing2D.GraphicsPath]::new()
+            $pt = Add-Quad $p ([Drawing.PointF]::new(0, 0)) $l[0] $l[1] $l[2] $l[3]
+            [void](Add-Quad $p $pt $l[4] $l[5] $l[6] $l[7]); $p.CloseFigure(); $g.FillPath($br, $p); $p.Dispose()
+        }
+        $br.Dispose(); $g.Restore($ps)
+    }
+    $water = [Drawing.Drawing2D.GraphicsPath]::new()
+    $pt = Add-Quad $water ([Drawing.PointF]::new(0, 128)) 65 120 130 126
+    $pt = Add-Quad $water $pt 195 132 260 122
+    $water.AddLine(260, 122, 260, 150); $water.AddLine(260, 150, 0, 150); $water.CloseFigure()
+    $wb = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb($a, 154, 111, 201)); $g.FillPath($wb, $water); $wb.Dispose(); $water.Dispose()
+    $rb = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb($a, 251, 211, 224))
+    $g.FillRectangle($rb, 92, 134, 76, 2); $g.FillRectangle($rb, 110, 140, 40, 2); $rb.Dispose()
+    $g.Restore($st)
+}
+
+function Get-ViceBand([float]$x, [float]$w) {
+    $b = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.PointF]::new($x, 0), [Drawing.PointF]::new($x + $w, 0), [Drawing.Color]::Black, [Drawing.Color]::Black)
+    $cb = [Drawing.Drawing2D.ColorBlend]::new(3)
+    $cb.Colors = @([Drawing.ColorTranslator]::FromHtml('#8f7ee6'), [Drawing.ColorTranslator]::FromHtml('#e8458f'), [Drawing.ColorTranslator]::FromHtml('#ffb36b'))
+    $cb.Positions = @(0.0, 0.5, 1.0); $b.InterpolationColors = $cb; $b
+}
+
+# ======================= controls =======================
+
+function Get-KmFont([float]$size, [string]$style = 'Regular', [switch]$Icon, [switch]$Mono) {
+    $name = if ($Icon) { $script:IconFont } elseif ($Mono) { 'Cascadia Mono' } else { $script:FontName }
+    $k = "$name|$size|$style"
+    if (-not $script:FontCache[$k]) { $script:FontCache[$k] = [Drawing.Font]::new($name, [float]($size * $script:Zoom), [Drawing.FontStyle]$style) }
+    $script:FontCache[$k]
+}
+
+function New-KmLabel([string]$text, [int]$x, [int]$y, [float]$size = 9, [string]$token = 'text', [string]$style = 'Regular') {
+    $l = [Windows.Forms.Label]@{ Text = $text; Location = [Drawing.Point]::new($x, $y); AutoSize = $true; Font = (Get-KmFont $size $style)
+                                 BackColor = [Drawing.Color]::Transparent; UseMnemonic = $false }
+    Register-KmColor $l 'ForeColor' $token
+    $l
+}
+
+# Remember which control property follows which token, so a theme switch can recolor live.
+function Register-KmColor($ctl, [string]$prop, [string]$token) {
+    $script:Themed.Add(@{ Ctl = $ctl; Prop = $prop; Token = $token })
+    $ctl.$prop = $script:Pal[$token]
+}
+
+# Variants: primary | secondary | danger | icon | ghost. Painted by hand for radius and hover states.
+function New-KmButton([string]$text, [string]$icon, [string]$variant, [scriptblock]$onClick, [string]$tip) {
+    $p = [Windows.Forms.Panel]@{ BackColor = [Drawing.Color]::Transparent; Cursor = 'Hand' }
+    Set-DoubleBuffer $p
+    $p.Tag = @{ Text = $text; Icon = $icon; Variant = $variant; Hover = $false; Token = 'text'; Click = $onClick; Key = $null }
+    $z = $script:Zoom
+    if ($variant -eq 'icon') { $p.Size = [Drawing.Size]::new([int](36 * $z), [int](36 * $z)) }
+    else {
+        $tw = [Windows.Forms.TextRenderer]::MeasureText($text, (Get-KmFont 9 'Bold')).Width
+        $iw = if ($icon) { [int](22 * $z) } else { 0 }
+        $h = if ($variant -eq 'ghost') { 28 } else { 36 }
+        $p.Size = [Drawing.Size]::new($tw + $iw + [int](24 * $z), [int]($h * $z))
+    }
+    if ($tip) { $script:Tips.SetToolTip($p, $tip) }
+    $p.Add_MouseEnter({ $this.Tag.Hover = $true; $this.Invalidate() })
+    $p.Add_MouseLeave({ $this.Tag.Hover = $false; $this.Invalidate() })
+    $p.Add_Click({ & $this.Tag.Click $this })
+    $p.Add_Paint({
+        $t = $this.Tag; $g = $_.Graphics; $P = $script:Pal
+        $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
+        $rad = if ($t.Variant -in 'icon', 'ghost') { 8 } else { 12 }
+        $path = New-RoundPath 0.5 0.5 ($this.Width - 1.5) ($this.Height - 1.5) ($rad * $script:Zoom)
+        $fg = $P[$t.Token]
+        switch ($t.Variant) {
+            'secondary' {
+                $br = [Drawing.SolidBrush]::new($P['surface']); $g.FillPath($br, $path); $br.Dispose()
+                $pen = [Drawing.Pen]::new($(if ($t.Hover) { $P['accent'] } else { $P['border'] })); $g.DrawPath($pen, $path); $pen.Dispose()
+                $fg = $P['text']
+            }
+            'primary' {
+                $fill = if ($t.Hover -and $P['accent-600']) { $P['accent-600'] } else { $P['accent'] }
+                $br = [Drawing.SolidBrush]::new($fill); $g.FillPath($br, $path); $br.Dispose()
+                $fg = $P['on-accent']
+            }
+            'danger' {
+                $br = [Drawing.SolidBrush]::new($(if ($t.Hover) { $P['danger'] } else { $P['danger-soft'] })); $g.FillPath($br, $path); $br.Dispose()
+                $fg = if ($t.Hover) { [Drawing.Color]::White } else { $P['danger-ink'] }
+            }
+            default {
+                if ($t.Hover) { $br = [Drawing.SolidBrush]::new($P['subtle']); $g.FillPath($br, $path); $br.Dispose() }
+                if ($t.Variant -eq 'icon') { $fg = if ($t.Hover) { $P['text'] } else { $P['text-muted'] } }
+            }
+        }
+        $path.Dispose()
+        $br = [Drawing.SolidBrush]::new($fg)
+        $sf = [Drawing.StringFormat]::new(); $sf.LineAlignment = 'Center'
+        if ($t.Variant -eq 'icon') {
+            $sf.Alignment = 'Center'
+            $g.DrawString($t.Icon, (Get-KmFont 11 -Icon), $br, [Drawing.RectangleF]::new(0, 1, $this.Width, $this.Height), $sf)
+        } else {
+            $f = Get-KmFont 9 'Bold'
+            $tw = $g.MeasureString($t.Text, $f).Width
+            $iw = if ($t.Icon) { 22 * $script:Zoom } else { 0 }
+            $x = ($this.Width - $tw - $iw) / 2
+            if ($t.Icon) { $g.DrawString($t.Icon, (Get-KmFont 9 -Icon), $br, [Drawing.RectangleF]::new($x, 1, $iw, $this.Height), $sf) }
+            $g.DrawString($t.Text, $f, $br, [Drawing.RectangleF]::new($x + $iw, 0, $tw + 4, $this.Height), $sf)
+        }
+        $br.Dispose(); $sf.Dispose()
+    })
+    $p
+}
+
+# Pill-shaped segment control. $options = @(@(value, label), ...); $get returns the active value.
+function New-KmSegment([int]$x, [int]$y, [int]$w, [int]$h, $options, [scriptblock]$get, [scriptblock]$set) {
+    $seg = [Windows.Forms.Panel]@{ Location = [Drawing.Point]::new($x, $y); Size = [Drawing.Size]::new($w, $h); BackColor = [Drawing.Color]::Transparent; Cursor = 'Hand' }
+    Set-DoubleBuffer $seg
+    $seg.Tag = @{ Opt = $options; Get = $get; Set = $set; Locked = $false }
+    $seg.Add_Paint({
+        $P = $script:Pal; $t = $this.Tag; $g = $_.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
+        $h = $this.Height; $w = $this.Width; $n = $t.Opt.Count; $part = ($w - 8) / $n; $cur = & $t.Get
+        $bg = New-RoundPath 0 0 ($w - 1) ($h - 1) ($h / 2); $br = [Drawing.SolidBrush]::new($P['subtle']); $g.FillPath($br, $bg); $br.Dispose(); $bg.Dispose()
+        $sf = [Drawing.StringFormat]::new(); $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
+        for ($i = 0; $i -lt $n; $i++) {
+            $x = 4 + $i * $part; $active = $t.Opt[$i][0] -eq $cur
+            if ($active) {
+                Add-KmShadow $g $x 3 $part ($h - 7) (($h - 7) / 2) 'sm'
+                $pp = New-RoundPath $x 3 $part ($h - 7) (($h - 7) / 2); $b2 = [Drawing.SolidBrush]::new($P['surface']); $g.FillPath($b2, $pp); $b2.Dispose(); $pp.Dispose()
+            }
+            $tok = if ($active -and -not $t.Locked) { 'text' } else { 'text-muted' }
+            $tb = [Drawing.SolidBrush]::new($P[$tok])
+            $g.DrawString($t.Opt[$i][1], (Get-KmFont 8.5 $(if ($active) { 'Bold' } else { 'Regular' })), $tb, [Drawing.RectangleF]::new($x, 0, $part, $h), $sf); $tb.Dispose()
+        }
+        $sf.Dispose()
+    })
+    $seg.Add_MouseClick({
+        $t = $this.Tag; if ($t.Locked) { return }
+        $i = [Math]::Min($t.Opt.Count - 1, [Math]::Max(0, [Math]::Floor(($_.X - 4) / (($this.Width - 8) / $t.Opt.Count))))
+        & $t.Set $t.Opt[$i][0]; $this.Invalidate()
+    })
+    $seg
+}
+
+# ======================= theme picker =======================
+
+function Show-KmThemePicker($owner, [scriptblock]$onTheme, [scriptblock]$onSize) {
+    $z = $script:Zoom
+    $cols = 3; $cw = [int](236 * $z); $ch = [int](140 * $z); $gap = [int](12 * $z); $pad = [int](24 * $z)
+    $rows = [Math]::Ceiling($script:Themes.Count / $cols)
+    $top = [int](128 * $z)
+    $dlg = [Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'CenterParent'; ShowInTaskbar = $false; KeyPreview = $true
+                                  Width = $pad * 2 + $cols * $cw + ($cols - 1) * $gap; Height = $top + $rows * ($ch + $gap) + $pad }
+    Set-DoubleBuffer $dlg
+    $dlg.Add_Shown({ $pref = 2; [void][DevWin]::DwmSetWindowAttribute($dlg.Handle, 33, [ref]$pref, 4) })
+    $dlg.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $dlg.Close() } })
+    $dlg.Add_Paint({
+        $P = $script:Pal; $g = $_.Graphics
+        $g.Clear($P['surface'])
+        $pen = [Drawing.Pen]::new($P['border']); $g.DrawRectangle($pen, 0, 0, $dlg.Width - 1, $dlg.Height - 1); $pen.Dispose()
+    })
+    $dlg.Add_MouseDown({ if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($dlg.Handle, 0xA1, 2, 0) } })
+
+    $build = {
+        $dlg.SuspendLayout(); $dlg.Controls.Clear()
+        $P = $script:Pal
+        $dlg.BackColor = $P['surface']
+        $mk = { param($text, $x, $y, $size, $color, $style = 'Regular')
+            [Windows.Forms.Label]@{ Text = $text; Location = [Drawing.Point]::new($x, $y); AutoSize = $true; Font = (Get-KmFont $size $style); ForeColor = $color; BackColor = [Drawing.Color]::Transparent } }
+        $dlg.Controls.Add((& $mk 'Thema kiezen' $pad ([int](18 * $z)) 13 $P['text'] 'Bold'))
+        $dlg.Controls.Add((& $mk 'Je keuze wordt meteen toegepast en bewaard.' ($pad + 2) ([int](48 * $z)) 8.5 $P['text-muted']))
+        $close = New-KmButton '' ([string][char]0xE711) 'icon' { $dlg.Close() } 'Sluiten (Esc)'
+        $close.Location = [Drawing.Point]::new($dlg.Width - $close.Width - [int](14 * $z), [int](14 * $z)); $dlg.Controls.Add($close)
+
+        # Text size: segment control (pill on subtle, active part = surface + shadow).
+        $dlg.Controls.Add((& $mk 'Tekstgrootte' $pad ([int](84 * $z)) 9 $P['text'] 'Bold'))
+        $seg = New-KmSegment ($pad + [int](100 * $z)) ([int](78 * $z)) ([int](264 * $z)) ([int](32 * $z)) @(@('klein', 'Klein'), @('normaal', 'Normaal'), @('groot', 'Groot')) {
+            $script:Cfg.TextSize } { param($size) if ($size -ne $script:Cfg.TextSize) { & $onSize $size; $dlg.Close() } }
+        $dlg.Controls.Add($seg)
+
+        for ($i = 0; $i -lt $script:Themes.Count; $i++) {
+            $th = $script:Themes[$i]
+            $card = [Windows.Forms.Panel]@{ Size = [Drawing.Size]::new($cw, $ch); BackColor = [Drawing.Color]::Transparent; Cursor = 'Hand'
+                                            Location = [Drawing.Point]::new($pad + ($i % $cols) * ($cw + $gap), $top + [Math]::Floor($i / $cols) * ($ch + $gap)) }
+            Set-DoubleBuffer $card
+            $card.Tag = @{ Theme = $th; Hover = $false }
+            $card.Add_MouseEnter({ $this.Tag.Hover = $true; $this.Invalidate() })
+            $card.Add_MouseLeave({ $this.Tag.Hover = $false; $this.Invalidate() })
+            $card.Add_Click({ & $onTheme $this.Tag.Theme.Key; & $build })
+            $card.Add_Paint({
+                $P = $script:Pal; $g = $_.Graphics; $th = $this.Tag.Theme; $z = $script:Zoom
+                $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
+                $sel = $th.Key -eq $script:Cfg.Theme
+                $lift = if ($this.Tag.Hover) { 2 } else { 0 }
+                $x = 3; $y = 3 - $lift + 2; $w = $this.Width - 7; $h = $this.Height - 10
+                if ($sel -or $this.Tag.Hover) { Add-KmShadow $g $x $y $w $h (16 * $z) 'md' }
+                $path = New-RoundPath $x $y $w $h (16 * $z)
+                $br = [Drawing.SolidBrush]::new($P['surface']); $g.FillPath($br, $path); $br.Dispose()
+                $pen = [Drawing.Pen]::new($(if ($sel) { $P['accent'] } else { $P['border'] }), 2); $g.DrawPath($pen, $path); $pen.Dispose(); $path.Dispose()
+                # Four swatches: light = bg, accent, accent-2, text; dark = bg, surface, accent, text.
+                $sw = if ($th.Mode -eq 'dark') { 'bg', 'surface', 'accent', 'text' } else { 'bg', 'accent', 'accent-2', 'text' }
+                $d = 20 * $z
+                for ($s = 0; $s -lt 4; $s++) {
+                    $sx = $x + 14 * $z + $s * ($d + 6 * $z); $sy = $y + 14 * $z
+                    $b = [Drawing.SolidBrush]::new($th.T[$sw[$s]]); $g.FillEllipse($b, $sx, $sy, $d, $d); $b.Dispose()
+                    $op = [Drawing.Pen]::new((Get-Alpha $P['text'] 50)); $g.DrawEllipse($op, $sx, $sy, $d, $d); $op.Dispose()
+                }
+                $tb = [Drawing.SolidBrush]::new($P['text'])
+                $g.DrawString($th.Label, (Get-KmFont 9.5 'Bold'), $tb, $x + 12 * $z, $y + 44 * $z); $tb.Dispose()
+                $mb = [Drawing.SolidBrush]::new($P['text-muted'])
+                $g.DrawString($th.Desc, (Get-KmFont 7.5), $mb, [Drawing.RectangleF]::new($x + 13 * $z, $y + 64 * $z, $w - 26 * $z, $h - 66 * $z)); $mb.Dispose()
+                if ($th.Key -eq 'keukenmagazijn-light') {
+                    $pf = Get-KmFont 7 'Bold'; $pw = $g.MeasureString('standaard', $pf).Width + 12 * $z
+                    $pp = New-RoundPath ($x + $w - $pw - 40 * $z) ($y + 15 * $z) $pw (18 * $z) (9 * $z)
+                    $pb = [Drawing.SolidBrush]::new($P['accent-soft']); $g.FillPath($pb, $pp); $pb.Dispose(); $pp.Dispose()
+                    $sf = [Drawing.StringFormat]::new(); $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
+                    $tb = [Drawing.SolidBrush]::new($P['text']); $g.DrawString('standaard', $pf, $tb, [Drawing.RectangleF]::new($x + $w - $pw - 40 * $z, $y + 15 * $z, $pw, 18 * $z), $sf); $tb.Dispose(); $sf.Dispose()
+                }
+                if ($sel) {
+                    $cd = 22 * $z; $cx = $x + $w - $cd - 12 * $z; $cy = $y + 13 * $z
+                    $cb = [Drawing.SolidBrush]::new($P['accent']); $g.FillEllipse($cb, $cx, $cy, $cd, $cd); $cb.Dispose()
+                    $sf = [Drawing.StringFormat]::new(); $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
+                    $ob = [Drawing.SolidBrush]::new($P['on-accent']); $g.DrawString([string][char]0xE73E, (Get-KmFont 8 -Icon), $ob, [Drawing.RectangleF]::new($cx, $cy + 1, $cd, $cd), $sf); $ob.Dispose(); $sf.Dispose()
+                }
+            })
+            $dlg.Controls.Add($card)
+        }
+        $dlg.ResumeLayout(); $dlg.Invalidate($true)
+    }
+    & $build
+    [void]$dlg.ShowDialog($owner)
+}
+
+# ======================= main window =======================
+
+function Show-DevGui {
+    do { $again = Show-DevGuiOnce | Select-Object -Last 1 } while ($again)   # $false | 'picker' | 'editor'
+}
+
+function Show-DevGuiOnce {
+    [Windows.Forms.Application]::EnableVisualStyles()
+    if (-not ('DevWin' -as [type])) {
+        Add-Type -Namespace '' -Name DevWin -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool ReleaseCapture();
+[DllImport("user32.dll")] public static extern int SendMessage(IntPtr h, int msg, int wp, int lp);
+[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
+'@
+    }
+
+    # --- settings and theme ---
+    $settingsFile = Join-Path $script:StateDir 'window.json'
+    $saved = if (Test-Path $settingsFile) { Get-Content $settingsFile -Raw | ConvertFrom-Json } else { $null }
+    $script:Themes = Get-KmThemes
+    $script:Cfg = @{ X = $saved.X; Y = $saved.Y; Expanded = @($saved.Expanded | Where-Object { $_ })
+                     Theme = $(if ($saved.Theme -and ($script:Themes.Key -contains $saved.Theme)) { $saved.Theme } else { 'keukenmagazijn-light' })
+                     TextSize = $(if ($saved.TextSize -in 'klein', 'normaal', 'groot') { $saved.TextSize } else { 'normaal' }) }
+    $script:Zoom = @{ klein = 0.9; normaal = 1.0; groot = 1.125 }[$script:Cfg.TextSize]
+    $families = [Drawing.Text.InstalledFontCollection]::new().Families.Name
+    $script:FontName = if ($families -contains 'Inter') { 'Inter' } else { 'Segoe UI' }
+    $script:IconFont = if ($families -contains 'Segoe Fluent Icons') { 'Segoe Fluent Icons' } else { 'Segoe MDL2 Assets' }
+    $script:FontCache = @{}
+    $script:Themed = [Collections.Generic.List[object]]::new()
+    $script:Tips = [Windows.Forms.ToolTip]::new()
+    $script:Pal = @{}
+    $setPalette = {
+        param([string]$Key)
+        $th = $script:Themes | Where-Object Key -eq $Key
+        $script:Pal.Clear(); foreach ($k in $th.T.Keys) { $script:Pal[$k] = $th.T[$k] }
+        $script:Pal.Vice = $Key -eq 'vice-city'; $script:Pal.Dark = $th.Mode -eq 'dark'
+        $script:Pal.Chart = @(1..8 | ForEach-Object { $th.T["chart-$_"] })
+    }
+    & $setPalette $script:Cfg.Theme
+    $z = $script:Zoom
+    $sz = { param($n) [int]($n * $script:Zoom) }
+
+    $projects = @(Get-DevProjects)
+    $W = & $sz 1060; $RowH = & $sz 60; $LogH = & $sz 210; $Shadow = 8
+    $form = [Windows.Forms.Form]@{ Text = 'Devmenu'; FormBorderStyle = 'None'; Width = $W; Height = 600; StartPosition = 'CenterScreen'
+                                   Font = (Get-KmFont 9); KeyPreview = $true; ShowInTaskbar = $true }
+    Set-DoubleBuffer $form
+    Register-KmColor $form 'BackColor' 'bg'
+    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false }
+    $drag = { if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($form.Handle, 0xA1, 2, 0) } }
+
+    $form.Add_Paint({
+        $P = $script:Pal; $g = $_.Graphics; $r = $form.ClientRectangle
+        if ($P.Vice) {
+            # Vice City extra: pastel sunset as page background.
+            $b = [Drawing.Drawing2D.LinearGradientBrush]::new($r, [Drawing.Color]::Black, [Drawing.Color]::Black, 90)
+            $cb = [Drawing.Drawing2D.ColorBlend]::new(4)
+            $cb.Colors = @('#e3e0fa', '#efdcf3', '#f9dde9', '#fde5d3' | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_) })
+            $cb.Positions = @(0.0, 0.3, 0.62, 1.0); $b.InterpolationColors = $cb
+            $g.FillRectangle($b, $r); $b.Dispose()
+        }
+        $pen = [Drawing.Pen]::new($P['border']); $g.DrawRectangle($pen, 0, 0, $r.Width - 1, $r.Height - 1); $pen.Dispose()
+    })
+
+    # ---------------- header ----------------
+    $header = [Windows.Forms.Panel]@{ Dock = 'Top'; Height = (& $sz 76); BackColor = [Drawing.Color]::Transparent }
+    Set-DoubleBuffer $header
+    $header.Add_Paint({
+        $P = $script:Pal; $g = $_.Graphics; $w = $header.Width; $h = $header.Height; $z = $script:Zoom
+        $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
+        if ($P.Vice) {
+            # Vice City extra: pastel gradient top bar with a palette stripe underneath.
+            $b = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Point]::new(0, 0), [Drawing.Point]::new($w, 0), [Drawing.Color]::Black, [Drawing.Color]::Black)
+            $cb = [Drawing.Drawing2D.ColorBlend]::new(3)
+            $cb.Colors = @([Drawing.Color]::FromArgb(230, 236, 230, 251), [Drawing.Color]::FromArgb(230, 251, 224, 236), [Drawing.Color]::FromArgb(230, 253, 233, 218))
+            $cb.Positions = @(0.0, 0.5, 1.0); $b.InterpolationColors = $cb
+            $g.FillRectangle($b, 1, 1, $w - 2, $h - 1); $b.Dispose()
+            $band = Get-ViceBand 0 $w; $g.FillRectangle($band, 1, $h - 3, $w - 2, 3); $band.Dispose()
+            $tb = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.PointF]::new(20 * $z, 0), [Drawing.PointF]::new(130 * $z, 0),
+                [Drawing.ColorTranslator]::FromHtml('#6a3fb5'), [Drawing.ColorTranslator]::FromHtml('#c8186f'))
+        } else {
+            $pen = [Drawing.Pen]::new($P['border']); $g.DrawLine($pen, 1, $h - 1, $w - 2, $h - 1); $pen.Dispose()
+            $tb = [Drawing.SolidBrush]::new($P['text'])
+        }
+        $g.DrawString('Devmenu', (Get-KmFont 15 'Bold'), $tb, 20 * $z, 14 * $z); $tb.Dispose()
+    })
+    $subtitle = New-KmLabel 'Lokale dev-omgevingen starten' (& $sz 23) (& $sz 46) 8.5 'text-muted'
+    $dockerLbl = New-KmLabel 'Docker' ($W - (& $sz 374)) (& $sz 30) 8.5 'text-muted'
+    $vmLbl = New-KmLabel '' ($W - (& $sz 272)) (& $sz 30) 8.5 'text-muted'
+    $themeBtn = New-KmButton '' ([string][char]0xE790) 'icon' { & $openPicker } 'Thema en tekstgrootte'
+    $themeBtn.Location = [Drawing.Point]::new($W - (& $sz 96), (& $sz 20))
+    $editBtn = New-KmButton '' ([string][char]0xE70F) 'icon' { & $openEditor } 'Projecten bewerken'
+    $editBtn.Location = [Drawing.Point]::new($W - (& $sz 140), (& $sz 20))
+    $closeBtn = New-KmButton '' ([string][char]0xE711) 'icon' { $form.Close() } 'Sluiten (Esc)'
+    $closeBtn.Location = [Drawing.Point]::new($W - (& $sz 52), (& $sz 20))
+    $header.Controls.AddRange(@($subtitle, $dockerLbl, $vmLbl, $editBtn, $themeBtn, $closeBtn))
+    foreach ($c in $header, $subtitle) { $c.Add_MouseDown($drag) }
+
+    $cardW = $W - (& $sz 40) - [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
+    # ---------------- footer ----------------
+    $footer = [Windows.Forms.Panel]@{ Dock = 'Bottom'; Height = (& $sz 66); BackColor = [Drawing.Color]::Transparent }
+    Set-DoubleBuffer $footer
+    $footer.Add_Paint({
+        $P = $script:Pal; $g = $_.Graphics; $w = $footer.Width; $h = $footer.Height
+        $g.SmoothingMode = 'AntiAlias'
+        if ($P.Vice) {
+            # Vice City extra: skyline with palms and water along the bottom edge.
+            $s = $h / 105.0
+            $wb = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(128, 154, 111, 201))
+            $g.FillRectangle($wb, 1, $h - 24 * $s, $w - 2, 24 * $s - 1); $wb.Dispose()
+            Draw-ViceSkyline $g (($w - 260 * $s) / 2) ($h - 150 * $s) $s
+        }
+        $pen = [Drawing.Pen]::new($P['border']); $g.DrawLine($pen, 20 * $script:Zoom, 0, $w - 20 * $script:Zoom, 0); $pen.Dispose()
+    })
+    $footer.Add_MouseDown($drag)
+    $sync = @{ Proc = $null }
+    $syncBtn = New-KmButton 'SSH-servers syncen' ([string][char]0xE895) 'secondary' {
+        if ($sync.Proc -and -not $sync.Proc.HasExited) { return }
+        $syncLbl.Text = 'Bezig met ophalen uit AWS...'
+        $sync.Proc = Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-File', $SshSync, '-Quiet' -WindowStyle Hidden -PassThru
+    } 'EC2-servers ophalen naar je SSH-lijst (sshm)'
+    $syncBtn.Location = [Drawing.Point]::new((& $sz 20), (& $sz 15))
+    $syncLbl = New-KmLabel (Get-SshSyncLast) ($syncBtn.Right + (& $sz 12)) (& $sz 25) 8 'text-muted'
+    $stopAll = New-KmButton 'Alles stoppen' ([string][char]0xE71A) 'danger' {
+        foreach ($p in $projects) { $s = $state.Status[$p.Key]; if ($s -and $s.Running -and -not $state.Pending[$p.Key]) { & $toggleAction $p.Key } }
+    } 'Stopt alle projecten die nu draaien'
+    $stopAll.Location = [Drawing.Point]::new((& $sz 20) + $cardW - $stopAll.Width, (& $sz 15))
+    $footer.Controls.AddRange(@($syncBtn, $syncLbl, $stopAll))
+
+    # ---------------- cards ----------------
+    $body = [Windows.Forms.FlowLayoutPanel]@{ Dock = 'Fill'; FlowDirection = 'TopDown'; WrapContents = $false; AutoScroll = $true
+                                              Padding = [Windows.Forms.Padding]::new((& $sz 20), (& $sz 14), 0, 0); BackColor = [Drawing.Color]::Transparent }
+    Set-DoubleBuffer $body
+
+    $toggleAction = {
+        param([string]$Key)
+        if ($state.Pending[$Key]) { return }
+        $running = $state.Status[$Key] -and $state.Status[$Key].Running
+        Invoke-Launcher $Key $(if ($running) { 'stop' } else { 'start' }) -Background
+        $state.Pending[$Key] = @{ Since = Get-Date; WasRunning = [bool]$running }
+        & $render $Key
+    }
+    $toggleLog = {
+        param([string]$Key)
+        $card = $state.Cards[$Key]
+        $state.Expanded[$Key] = -not $state.Expanded[$Key]
+        if ($state.Expanded[$Key]) {
+            $card.LogBox.Clear(); $state.Offsets[$Key] = 0L
+            if (-not (Test-Path (Get-DevLogPath $Key))) { $card.LogBox.Text = 'Nog geen log: dit project is (nog) niet via het devmenu gestart.' }
+        }
+        $card.LogBox.Visible = $state.Expanded[$Key]
+        $card.Panel.Height = $RowH + $Shadow + $(if ($state.Expanded[$Key]) { $LogH } else { 0 })
+        $card.Expand.Tag.Icon = [string][char]$(if ($state.Expanded[$Key]) { 0xE70D } else { 0xE76C })
+        $card.Expand.Invalidate()
+        & $relayout
+    }
+
+    $i = 0
+    foreach ($p in $projects) {
+        $key = $p.Key
+        $panel = [Windows.Forms.Panel]@{ Size = [Drawing.Size]::new($cardW, $RowH + $Shadow); BackColor = [Drawing.Color]::Transparent; Margin = [Windows.Forms.Padding]::new(0, 0, 0, (& $sz 4)) }
+        Set-DoubleBuffer $panel
+        $panel.Tag = @{ Key = $key; Index = $i; Hover = $false }
+        $panel.Add_Paint({
+            $P = $script:Pal; $g = $_.Graphics; $t = $this.Tag; $z = $script:Zoom
+            $g.SmoothingMode = 'AntiAlias'
+            $w = $this.Width - 2; $h = $this.Height - $Shadow; $rad = 16 * $z
+            $running = $state.Status[$t.Key] -and $state.Status[$t.Key].Running
+            Add-KmShadow $g 1 0 $w $h $rad $(if ($P.Vice) { 'vice' } elseif ($t.Hover) { 'md' } else { 'sm' })
+            $path = New-RoundPath 1 0 $w $h $rad
+            $fill = if ($P.Vice) { Get-Alpha $P['surface'] 230 } elseif ($t.Hover) { $P['hover'] } else { $P['surface'] }
+            $br = [Drawing.SolidBrush]::new($fill); $g.FillPath($br, $path); $br.Dispose()
+            if ($P.Vice -and ($running -or $t.Hover)) {
+                # Vice City extra: active item in a violet-peach gradient, hover in magenta-violet.
+                $ca, $cb2 = if ($running) { [Drawing.Color]::FromArgb(40, 106, 63, 181), [Drawing.Color]::FromArgb(60, 255, 179, 107) } else { [Drawing.Color]::FromArgb(46, 232, 69, 143), [Drawing.Color]::FromArgb(36, 143, 126, 230) }
+                $gb = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.PointF]::new(0, 0), [Drawing.PointF]::new($w, 0), $ca, $cb2)
+                $hh = [Math]::Min($h, $RowH); $hp = New-RoundPath 1 0 $w $hh $rad; $g.FillPath($gb, $hp); $gb.Dispose(); $hp.Dispose()
+            }
+            $pen = [Drawing.Pen]::new($P['border']); $g.DrawPath($pen, $path); $pen.Dispose()
+            # Left stripe in the fixed chart colour order.
+            $g.SetClip($path); $sb = [Drawing.SolidBrush]::new($P.Chart[$t.Index % 8]); $g.FillRectangle($sb, 1, 0, 5 * $z, $h); $sb.Dispose(); $g.ResetClip()
+            $path.Dispose()
+        })
+        $logBox = [Windows.Forms.TextBox]@{ Multiline = $true; ReadOnly = $true; ScrollBars = 'None'; WordWrap = $true; BorderStyle = 'None'; Visible = $false
+                                            Font = (Get-KmFont 8.5 -Mono); Location = [Drawing.Point]::new((& $sz 18), $RowH); Size = [Drawing.Size]::new($cardW - (& $sz 32), $LogH - (& $sz 12)) }
+        Register-KmColor $logBox 'BackColor' 'bg'; Register-KmColor $logBox 'ForeColor' 'text'
+
+        $portTxt = if ($p.Ports.Count) { ':' + ($p.Ports -join ' :') } else { ($p.Url -replace '^https?://', '') }
+        $nameL = New-KmLabel $p.Label (& $sz 20) (& $sz 10) 10 'text' 'Bold'
+        $subL = New-KmLabel "$(Split-Path $p.Dir -Leaf) $([char]0xB7) $($p.Start -join ' ; ') $([char]0xB7) $portTxt" (& $sz 21) (& $sz 33) 8 'text-muted'
+        $script:Tips.SetToolTip($nameL, "$($p.Desc)`n$($p.Dir)"); $script:Tips.SetToolTip($subL, "$($p.Desc)`n$($p.Dir)")
+
+        $r = $cardW - (& $sz 10)
+        $expand = New-KmButton '' ([string][char]0xE76C) 'icon' { & $toggleLog $args[0].Tag.Key } 'Log tonen'
+        $expand.Location = [Drawing.Point]::new($r - $expand.Width, (& $sz 12)); $expand.Tag.Key = $key
+        $badge = [Windows.Forms.Panel]@{ Size = [Drawing.Size]::new((& $sz 28), (& $sz 28)); Location = [Drawing.Point]::new($r - (& $sz 76), (& $sz 16)); BackColor = [Drawing.Color]::Transparent; Cursor = 'Hand' }
+        Set-DoubleBuffer $badge
+        $badge.Tag = @{ Key = $key; Text = "$(if ($i -lt 9) { $i + 1 })" }
+        $badge.Add_Paint({
+            if (-not $this.Tag.Text) { return }
+            $P = $script:Pal; $g = $_.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
+            $pp = New-RoundPath 0 0 ($this.Width - 1) ($this.Height - 1) (8 * $script:Zoom); $b = [Drawing.SolidBrush]::new($P['subtle']); $g.FillPath($b, $pp); $b.Dispose(); $pp.Dispose()
+            $sf = [Drawing.StringFormat]::new(); $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
+            $tb = [Drawing.SolidBrush]::new($P['text']); $g.DrawString($this.Tag.Text, (Get-KmFont 9 'Bold'), $tb, [Drawing.RectangleF]::new(0, 1, $this.Width, $this.Height), $sf); $tb.Dispose(); $sf.Dispose()
+        })
+        $badge.Add_Click({ & $toggleAction $this.Tag.Key })
+        if ($i -lt 9) { $script:Tips.SetToolTip($badge, "Toets $($i + 1): start/stop") }
+
+        # Status: shape + colour (filled = running, half = partial/port busy, ring = off).
+        $dot = [Windows.Forms.Panel]@{ Size = [Drawing.Size]::new((& $sz 18), (& $sz 18)); Location = [Drawing.Point]::new($r - (& $sz 102), (& $sz 21)); BackColor = [Drawing.Color]::Transparent }
+        Set-DoubleBuffer $dot
+        $dot.Tag = @{ State = 'down'; Running = $false }
+        $dot.Add_Paint({
+            $P = $script:Pal; $g = $_.Graphics; $g.SmoothingMode = 'AntiAlias'; $t = $this.Tag
+            $d = 9 * $script:Zoom; $x = ($this.Width - $d) / 2; $y = ($this.Height - $d) / 2
+            if ($t.Running -and $t.State -eq 'up') {
+                if ($P.Vice) {
+                    # Vice City extra: glowing lamp.
+                    foreach ($gl in @(@(8, 40), @(5, 70), @(3, 110))) { $gb = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb($gl[1], 232, 69, 143)); $g.FillEllipse($gb, $x - $gl[0] / 2, $y - $gl[0] / 2, $d + $gl[0], $d + $gl[0]); $gb.Dispose() }
+                }
+                $b = [Drawing.SolidBrush]::new($P['success']); $g.FillEllipse($b, $x, $y, $d, $d); $b.Dispose()
+            } elseif ($t.State -eq 'partial') {
+                $pen = [Drawing.Pen]::new($P['warning'], 1.6); $g.DrawEllipse($pen, $x, $y, $d, $d); $pen.Dispose()
+                $b = [Drawing.SolidBrush]::new($P['warning']); $g.FillPie($b, $x, $y, $d, $d, 90, 180); $b.Dispose()
+            } else {
+                $pen = [Drawing.Pen]::new($P['text-muted'], 1.6); $g.DrawEllipse($pen, $x + 0.5, $y + 0.5, $d - 1, $d - 1); $pen.Dispose()
+            }
+        })
+
+        $action = New-KmButton 'starten...' ([string][char]0xE768) 'ghost' { & $toggleAction $args[0].Tag.Key }
+        $action.Tag.Key = $key
+        $action.Width = & $sz 86; $action.Location = [Drawing.Point]::new($r - (& $sz 196), (& $sz 16))
+        $open = New-KmButton '' ([string][char]0xE8A7) 'icon' { Open-DevUrl $args[0].Tag.Url } $p.Url
+        $open.Tag.Url = $p.Url; $open.Visible = $false
+        $open.Location = [Drawing.Point]::new($r - (& $sz 240), (& $sz 12))
+        $spark = [Windows.Forms.Panel]@{ Location = [Drawing.Point]::new($r - (& $sz 350), (& $sz 13)); Size = [Drawing.Size]::new((& $sz 96), (& $sz 16)); BackColor = [Drawing.Color]::Transparent; Visible = $false; Tag = $key }
+        Set-DoubleBuffer $spark
+        $stats = [Windows.Forms.Label]@{ Location = [Drawing.Point]::new($r - (& $sz 400), (& $sz 33)); Size = [Drawing.Size]::new((& $sz 146), (& $sz 18)); TextAlign = 'MiddleRight'
+                                         Font = (Get-KmFont 8); BackColor = [Drawing.Color]::Transparent; Visible = $false }
+        Register-KmColor $stats 'ForeColor' 'text-muted'
+        $spark.Add_Paint({
+            $P = $script:Pal; $h = $state.Hist[$this.Tag]; $g = $_.Graphics; $g.SmoothingMode = 'AntiAlias'
+            $lp = [Drawing.Pen]::new($P['border']); $g.DrawLine($lp, 0, $this.Height - 1, $this.Width, $this.Height - 1); $lp.Dispose()
+            if ($h -and $h.Count -gt 1) {
+                $max = [Math]::Max(5.0, [double]($h | Measure-Object -Maximum).Maximum); $step = $this.Width / 29
+                $pts = for ($j = 0; $j -lt $h.Count; $j++) { [Drawing.PointF]::new($this.Width - ($h.Count - 1 - $j) * $step, ($this.Height - 2) - ($h[$j] / $max) * ($this.Height - 3)) }
+                $pen = [Drawing.Pen]::new($P.Chart[0], 1.5); $g.DrawLines($pen, [Drawing.PointF[]]$pts); $pen.Dispose()
+            }
+        })
+
+        # Right-click menu: links, folder, log file.
+        $menu = [Windows.Forms.ContextMenuStrip]@{ ShowImageMargin = $false }
+        $add = { param($text, $target) $it = $menu.Items.Add($text); $it.Tag = $target; $it.Add_Click({ Open-DevUrl $this.Tag }) }
+        & $add "Openen  $($p.Url)" $p.Url
+        foreach ($l in ($p.Links.GetEnumerator() | Sort-Object Name)) { & $add "$($l.Name)  $($l.Value)" $l.Value }
+        & $add 'Map openen' $(if ($p.Host -eq 'win') { $p.Dir } else { "\\wsl.localhost\$($script:Distro)" + ($p.Dir -replace '/', '\') })
+        & $add 'Logbestand openen' (Get-DevLogPath $key)
+
+        $hoverOn = { $c = $this; while ($c -and -not ($c.Tag -is [hashtable] -and $c.Tag.ContainsKey('Index'))) { $c = $c.Parent }; if ($c -and -not $c.Tag.Hover) { $c.Tag.Hover = $true; $c.Invalidate($true) } }
+        $hoverOff = {
+            $c = $this; while ($c -and -not ($c.Tag -is [hashtable] -and $c.Tag.ContainsKey('Index'))) { $c = $c.Parent }
+            if ($c -and -not $c.ClientRectangle.Contains($c.PointToClient([Windows.Forms.Control]::MousePosition))) { $c.Tag.Hover = $false; $c.Invalidate($true) }
+        }
+        $nameL.Tag = $key; $subL.Tag = $key
+        foreach ($c in $panel, $nameL, $subL) {
+            $c.ContextMenuStrip = $menu
+            $c.Add_DoubleClick({ & $toggleLog $(if ($this.Tag -is [hashtable]) { $this.Tag.Key } else { $this.Tag }) })
+        }
+        foreach ($c in $panel, $nameL, $subL, $expand, $badge, $dot, $action, $open, $spark, $stats) { $c.Add_MouseEnter($hoverOn); $c.Add_MouseLeave($hoverOff) }
+
+        $panel.Controls.AddRange(@($nameL, $subL, $expand, $badge, $dot, $action, $open, $spark, $stats, $logBox))
+        $body.Controls.Add($panel)
+        $state.Cards[$key] = @{ Panel = $panel; Dot = $dot; Action = $action; Open = $open; Spark = $spark; Stats = $stats; LogBox = $logBox; Expand = $expand }
+        $state.Hist[$key] = [Collections.Generic.List[double]]::new()
+        $i++
+    }
+    $form.Controls.Add($body); $form.Controls.Add($footer); $form.Controls.Add($header)
+
+    # ---------------- rendering ----------------
+    $nl = [Globalization.CultureInfo]::GetCultureInfo('nl-NL')
+    $fmtGB = { param($bytes) ($bytes / 1GB).ToString('0.0', $nl) + ' GB' }
+    $render = {
+        param([string]$Key)
+        $card = $state.Cards[$Key]; $s = $state.Status[$Key]; $pend = $state.Pending[$Key]
+        $running = [bool]($s -and $s.Running)
+        if ($pend) {
+            if (($s -and $running -ne $pend.WasRunning) -or ((Get-Date) - $pend.Since).TotalSeconds -gt 90) { $state.Pending.Remove($Key); $pend = $null }
+        }
+        $a = $card.Action.Tag
+        if ($pend) { $a.Text = $(if ($pend.WasRunning) { 'stoppen...' } else { 'starten...' }); $a.Icon = [string][char]0xE895; $a.Token = 'text-muted' }
+        elseif ($running) { $a.Text = 'stop'; $a.Icon = [string][char]0xE71A; $a.Token = 'danger-ink' }
+        else { $a.Text = 'start'; $a.Icon = [string][char]0xE768; $a.Token = 'success-ink' }
+        $card.Action.Invalidate()
+        $card.Dot.Tag.State = if ($s) { $s.State } else { 'down' }; $card.Dot.Tag.Running = $running; $card.Dot.Invalidate()
+        if ($s) {
+            $label = if ($running -and $s.State -eq 'up') { 'Draait' } elseif ($s.State -eq 'partial') { 'Deels / poort bezet' } else { 'Uit' }
+            $script:Tips.SetToolTip($card.Dot, "$label - $($s.Detail)")
+        }
+        $card.Open.Visible = $running
+        $hasStats = $running -and $null -ne $s.Mem
+        $card.Spark.Visible = $hasStats; $card.Stats.Visible = $hasStats
+        if ($hasStats) {
+            $h = $state.Hist[$Key]; $cpu = if ($h.Count) { $h[$h.Count - 1] } else { 0 }
+            $card.Stats.Text = "CPU $($cpu.ToString('0.0', $nl))% $([char]0xB7) $(& $fmtGB $s.Mem)"; $card.Spark.Invalidate()
+        }
+        $card.Panel.Invalidate()
+    }
+    $relayout = {
+        $total = $header.Height + $footer.Height + (& $sz 14)
+        foreach ($c in $state.Cards.Values) { $total += $c.Panel.Height + $c.Panel.Margin.Bottom }
+        $form.Height = [Math]::Min($total, [Windows.Forms.Screen]::FromControl($form).WorkingArea.Height - 40)
+    }
+
+    # ---------------- theme switching ----------------
+    $applyTheme = {
+        param([string]$Key)
+        $script:Cfg.Theme = $Key
+        & $setPalette $Key
+        foreach ($e in $script:Themed) { $e.Ctl.($e.Prop) = $script:Pal[$e.Token] }
+        foreach ($p in $projects) { & $render $p.Key }
+        $dockerLbl.ForeColor = $script:Pal[$(if ($state.DockerOn) { 'success-ink' } else { 'text-muted' })]
+        $form.Invalidate($true)
+    }
+    # A modal dialog swallows MouseLeave events: clear any hover state left behind.
+    $clearHover = {
+        $clear = { param($ctl) foreach ($c in $ctl.Controls) { if ($c.Tag -is [hashtable] -and $c.Tag.ContainsKey('Hover')) { $c.Tag.Hover = $false }; & $clear $c } }
+        & $clear $form
+        $form.Invalidate($true)
+    }
+    $openPicker = {
+        Show-KmThemePicker $form { param($k) & $applyTheme $k } { param($size) $script:Cfg.TextSize = $size; $state.Rebuild = 'picker'; $form.Close() }
+        & $clearHover
+    }
+    $openEditor = {
+        $run = @{}; foreach ($k in $state.Status.Keys) { if ($state.Status[$k].Running) { $run[$k] = $true } }
+        $saved = Show-DevProjectEditor $form $run
+        if ($saved) { $state.Rebuild = 'editor'; $form.Close() } else { & $clearHover }
+    }
+
+    # ---------------- status polling (background runspace) ----------------
+    $libPath = Join-Path $PSScriptRoot 'devlib.ps1'
+    $statusTimer = [Windows.Forms.Timer]@{ Interval = 300 }
+    $statusTimer.Add_Tick({
+        if ($state.Handle -and $state.Handle.IsCompleted) {
+            try {
+                $res = $state.Job.EndInvoke($state.Handle)[0]
+                $now = Get-Date
+                foreach ($p in $projects) {
+                    $s = $res[$p.Key]; $state.Status[$p.Key] = $s
+                    if ($null -ne $s.Cpu) {
+                        $prev = $state.Prev[$p.Key]
+                        if ($prev) {
+                            $pct = [Math]::Max(0, ($s.Cpu - $prev.Cpu) / (($now - $prev.At).TotalSeconds * [Environment]::ProcessorCount) * 100)
+                            $h = $state.Hist[$p.Key]; $h.Add($pct); if ($h.Count -gt 30) { $h.RemoveAt(0) }
+                        }
+                        $state.Prev[$p.Key] = @{ Cpu = $s.Cpu; At = $now }
+                    } else { $state.Prev.Remove($p.Key); $state.Hist[$p.Key].Clear() }
+                    & $render $p.Key
+                }
+                $state.DockerOn = [bool]$res.__docker
+                $dockerLbl.Text = if ($state.DockerOn) { [string][char]0x25CF + ' Docker actief' } else { [string][char]0x25CB + ' Docker uit' }
+                $dockerLbl.ForeColor = $script:Pal[$(if ($state.DockerOn) { 'success-ink' } else { 'text-muted' })]
+                $script:Tips.SetToolTip($dockerLbl, $res.__dockerTip)
+                $vmLbl.Text = if ($res.__vm) { 'WSL-VM ' + (& $fmtGB $res.__vm) } else { '' }
+            } catch { }
+            $state.Job.Dispose(); $state.Job = $null; $state.Handle = $null
+            $statusTimer.Interval = 3000
+        } elseif (-not $state.Handle) {
+            $ps = [PowerShell]::Create()
+            [void]$ps.AddScript({
+                param($lib)
+                . $lib
+                $d = Get-DevDockerSnapshot
+                $r = @{}; $all = $null
+                foreach ($p in Get-DevProjects) {
+                    $s = Get-DevStatus $p $d
+                    if ($p.Host -eq 'win' -and $s.Procs.Count) {
+                        # Sum CPU time and memory over the whole process tree.
+                        if (-not $all) {
+                            $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, KernelModeTime, UserModeTime, WorkingSetSize
+                            $kids = $all | Group-Object ParentProcessId -AsHashTable -AsString
+                            $byId = $all | Group-Object ProcessId -AsHashTable -AsString
+                        }
+                        $queue = [Collections.Generic.Queue[string]]::new(); $seen = @{}
+                        foreach ($e in $s.Procs) { $queue.Enqueue([string]$e.Pid) }
+                        $cpu = 0.0; $mem = 0L
+                        while ($queue.Count) {
+                            $id = $queue.Dequeue(); if ($seen[$id]) { continue }; $seen[$id] = $true
+                            $pr = $byId[$id]; if ($pr) { $pr = $pr[0]; $cpu += ($pr.KernelModeTime + $pr.UserModeTime) / 1e7; $mem += $pr.WorkingSetSize }
+                            foreach ($k in @($kids[$id])) { if ($k) { $queue.Enqueue([string]$k.ProcessId) } }
+                        }
+                        $s.Cpu = $cpu; $s.Mem = $mem
+                    }
+                    $s.Remove('Procs'); $r[$p.Key] = $s
+                }
+                $r.__docker = $d.WinDocker -or $d.WslNames.Count -gt 0
+                $r.__dockerTip = "Docker Desktop: $(if ($d.WinDocker) { 'aan' } else { 'uit' })`nWSL: $($d.WslNames.Count) container(s)"
+                $r.__vm = (Get-Process -Name vmmemWSL, vmmem -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum
+                $r
+            }).AddArgument($libPath)
+            $state.Job = $ps; $state.Handle = $ps.BeginInvoke()
+        }
+    })
+
+    # ---------------- live log tail + sync status ----------------
+    $logTimer = [Windows.Forms.Timer]@{ Interval = 1000 }
+    $logTimer.Add_Tick({
+        if ($sync.Proc -and $sync.Proc.HasExited) { $syncLbl.Text = Get-SshSyncLast; $sync.Proc = $null }
+        foreach ($key in @($state.Expanded.Keys | Where-Object { $state.Expanded[$_] })) {
+            $f = Get-DevLogPath $key; $box = $state.Cards[$key].LogBox
+            if (-not (Test-Path $f)) { continue }
+            try {
+                $fs = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete')
+                try {
+                    if ($fs.Length -lt $state.Offsets[$key]) { $state.Offsets[$key] = 0L; $box.Clear() }
+                    if ($fs.Length -gt $state.Offsets[$key]) {
+                        if ($state.Offsets[$key] -eq 0) { $box.Clear() }   # drop the "no log yet" placeholder
+                        $fs.Seek($state.Offsets[$key], 'Begin') | Out-Null
+                        $buf = [byte[]]::new($fs.Length - $state.Offsets[$key])
+                        $read = $fs.Read($buf, 0, $buf.Length)
+                        $state.Offsets[$key] += $read
+                        $box.AppendText(([Text.Encoding]::UTF8.GetString($buf, 0, $read) -replace "\x1b\[[0-9;?]*[A-Za-z]", '' -replace "(?<!\r)\n", "`r`n"))
+                    }
+                } finally { $fs.Dispose() }
+            } catch { }
+        }
+    })
+
+    # ---------------- keys, persistence ----------------
+    $form.Add_KeyDown({
+        if ($_.KeyCode -eq 'Escape') { $form.Close(); return }
+        $n = [int]$_.KeyCode - [int][Windows.Forms.Keys]::D1
+        if ($n -lt 0 -or $n -gt 8) { $n = [int]$_.KeyCode - [int][Windows.Forms.Keys]::NumPad1 }
+        if ($n -ge 0 -and $n -le 8 -and $n -lt $projects.Count) { & $toggleAction $projects[$n].Key }
+    })
+    if ($null -ne $script:Cfg.X) {
+        $form.StartPosition = 'Manual'
+        $form.Location = [Drawing.Point]::new($script:Cfg.X, $script:Cfg.Y)
+        if (-not ([Windows.Forms.Screen]::AllScreens | Where-Object { $_.WorkingArea.Contains([Drawing.Point]::new($script:Cfg.X + 40, $script:Cfg.Y + 20)) })) { $form.StartPosition = 'CenterScreen' }
+    }
+    foreach ($k in $script:Cfg.Expanded) { if ($state.Cards[$k]) { & $toggleLog $k } }
+    & $relayout
+
+    $form.Add_Shown({
+        $pref = 2  # DWMWCP_ROUND: rounded window corners on Windows 11
+        [void][DevWin]::DwmSetWindowAttribute($form.Handle, 33, [ref]$pref, 4)
+        foreach ($p in $projects) { & $render $p.Key }
+        if ($script:ReopenPicker) { $script:ReopenPicker = $false; & $openPicker }
+    })
+    $form.Add_FormClosing({
+        @{ X = $form.Left; Y = $form.Top; Expanded = @($state.Expanded.Keys | Where-Object { $state.Expanded[$_] })
+           Theme = $script:Cfg.Theme; TextSize = $script:Cfg.TextSize } | ConvertTo-Json | Set-Content $settingsFile -Encoding utf8
+        $statusTimer.Stop(); $logTimer.Stop()
+        if ($state.Rebuild -eq 'picker') { $script:ReopenPicker = $true }
+    })
+
+    $statusTimer.Start(); $logTimer.Start()
+    [void]$form.ShowDialog()
+    $form.Dispose()
+    return $state.Rebuild
+}

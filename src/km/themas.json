@@ -1,0 +1,94 @@
+{
+  "$beschrijving": "Bron van waarheid voor het dashboardthema van Het Keukenmagazijn. Wijzig kleuren alleen hier en draai daarna: python dashboard/scripts/bouw-thema.py. Waarden komen uit 'Het Keukenmagazijn huisstijl guide' (Productbeheer).",
+  "standaard": "keukenmagazijn-light",
+  "standaardDonker": "keukenmagazijn-dark",
+  "tokens": {
+    "bg": "Achtergrond: paginakleur",
+    "surface": "Oppervlak: kaarten, panelen, menu",
+    "hover": "Hover: rij of kaart onder de muis, tabelkop",
+    "subtle": "Zacht vlak: menu-hover, chips, schakelaars",
+    "border": "Rand: lijnen en kaders",
+    "accent-soft": "Accent zacht: actief menu-item, actieve chip",
+    "accent": "Accent: knoppen, selectie, focus",
+    "accent-2": "Tweede accent: menu-iconen, details, hover van de hoofdknop",
+    "text": "Tekst: gewone tekst",
+    "text-muted": "Gedempte tekst: labels en hulptekst",
+    "success": "Goed: geslaagd, actief",
+    "warning": "Waarschuwing: let op, concept",
+    "danger": "Fout: fout, verwijderen",
+    "info": "Info: nieuw, informatief"
+  },
+  "grafiek": {
+    "$beschrijving": "Vaste categorische volgorde, gevalideerd (CVD en normaal zicht) op het oppervlak van alle 12 thema's. Merkkleuren, dus gelijk in elk licht thema en in elk donker thema. Nooit cyclisch hergebruiken: na 8 reeksen 'Overig'.",
+    "licht": ["#007dba", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"],
+    "donker": ["#0095da", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"],
+    "namen": ["KM-blauw", "oranje", "zeegroen", "geel", "roze", "groen", "violet", "rood"]
+  },
+  "themas": [
+    {
+      "key": "keukenmagazijn-light", "label": "Keukenmagazijn Light", "mode": "light", "groep": "km",
+      "omschrijving": "Het standaardthema in de KM-huisstijl: wit en warm grijs, KM-blauw als accent en zwart als tweede accent, net als de pdf's.",
+      "kleuren": { "bg": "#f4f4f2", "surface": "#ffffff", "hover": "#fafaf9", "subtle": "#ebebe8", "border": "#dcdcd8", "accent-soft": "#e5f4fb", "accent": "#007dba", "accent-2": "#141414", "text": "#2b2b2b", "text-muted": "#5c5c5a", "success": "#8cb369", "warning": "#f4a261", "danger": "#e5484d", "info": "#0095da" }
+    },
+    {
+      "key": "keukenmagazijn-dark", "label": "Keukenmagazijn Dark", "mode": "dark", "groep": "km",
+      "omschrijving": "De donkere versie in de KM-huisstijl: zwart zoals de pdf-kaft, met het lichtblauw en KM-blauw daarop.",
+      "kleuren": { "bg": "#141414", "surface": "#1e1e1d", "hover": "#191918", "subtle": "#2b2b2a", "border": "#3a3a38", "accent-soft": "#123a4d", "accent": "#4cc3f5", "accent-2": "#0095da", "text": "#ebebe8", "text-muted": "#8d8d8a", "success": "#8cb369", "warning": "#f4a261", "danger": "#e5484d", "info": "#4cc3f5" }
+    },
+    {
+      "key": "peach", "label": "Peach", "mode": "light", "groep": "overig",
+      "omschrijving": "Warme pasteltinten. Het huidige standaardthema in Productbeheer.",
+      "kleuren": { "bg": "#faf7f5", "surface": "#fffcfa", "hover": "#fcf9f8", "subtle": "#ffe5d9", "border": "#d8e2dc", "accent-soft": "#ffcad4", "accent": "#f4acb7", "accent-2": "#9d8189", "text": "#5c4a51", "text-muted": "#b8a5ab", "success": "#a8d5ba", "warning": "#f9d976", "danger": "#e07a7a", "info": "#a8c5e0" }
+    },
+    {
+      "key": "peach-dark", "label": "Peach Dark", "mode": "dark", "groep": "overig",
+      "omschrijving": "De donkere versie van Peach (Catppuccin Mocha).",
+      "kleuren": { "bg": "#181825", "surface": "#1e1e2e", "hover": "#1b1b2a", "subtle": "#313244", "border": "#45475a", "accent-soft": "#4b3b4a", "accent": "#eba0ac", "accent-2": "#cba6f7", "text": "#cdd6f4", "text-muted": "#7f849c", "success": "#a6e3a1", "warning": "#f9e2af", "danger": "#f38ba8", "info": "#89b4fa" }
+    },
+    {
+      "key": "solarized", "label": "Solarized Light", "mode": "light", "groep": "overig",
+      "omschrijving": "Warm beige met blauw, gemaakt voor lang lezen.",
+      "kleuren": { "bg": "#fdf6e3", "surface": "#fffcf4", "hover": "#fef9ea", "subtle": "#eee8d5", "border": "#e4ddc8", "accent-soft": "#cfe3f1", "accent": "#268bd2", "accent-2": "#586e75", "text": "#073642", "text-muted": "#93a1a1", "success": "#a8d5ba", "warning": "#f9d976", "danger": "#e07a7a", "info": "#a8c5e0" }
+    },
+    {
+      "key": "solarized-dark", "label": "Solarized Dark", "mode": "dark", "groep": "overig",
+      "omschrijving": "Diep petrol met blauw, rustig voor de ogen.",
+      "kleuren": { "bg": "#002b36", "surface": "#073642", "hover": "#04303c", "subtle": "#16404b", "border": "#2b4f59", "accent-soft": "#0e4962", "accent": "#268bd2", "accent-2": "#2aa198", "text": "#eee8d5", "text-muted": "#839496", "success": "#859900", "warning": "#b58900", "danger": "#dc322f", "info": "#2aa198" }
+    },
+    {
+      "key": "gruvbox", "label": "Gruvbox Light", "mode": "light", "groep": "overig",
+      "omschrijving": "Retro crème met oranje accent.",
+      "kleuren": { "bg": "#fbf1c7", "surface": "#f9f5d7", "hover": "#faf3cf", "subtle": "#ebdbb2", "border": "#d5c4a1", "accent-soft": "#f2d5b0", "accent": "#d65d0e", "accent-2": "#7c6f64", "text": "#3c3836", "text-muted": "#928374", "success": "#a8d5ba", "warning": "#f9d976", "danger": "#e07a7a", "info": "#a8c5e0" }
+    },
+    {
+      "key": "gruvbox-dark", "label": "Gruvbox Dark", "mode": "dark", "groep": "overig",
+      "omschrijving": "Warm donkerbruin met oranje accent.",
+      "kleuren": { "bg": "#1d2021", "surface": "#282828", "hover": "#222424", "subtle": "#3c3836", "border": "#504945", "accent-soft": "#573b25", "accent": "#fe8019", "accent-2": "#83a598", "text": "#ebdbb2", "text-muted": "#a89984", "success": "#b8bb26", "warning": "#fabd2f", "danger": "#fb4934", "info": "#83a598" }
+    },
+    {
+      "key": "nature", "label": "Nature", "mode": "light", "groep": "overig",
+      "omschrijving": "Gruvbox Light met een olijfgroen accent.",
+      "kleuren": { "bg": "#fbf1c7", "surface": "#f9f5d7", "hover": "#faf3cf", "subtle": "#ebdbb2", "border": "#d5c4a1", "accent-soft": "#e3e4b5", "accent": "#a7b257", "accent-2": "#7c6f64", "text": "#3c3836", "text-muted": "#928374", "success": "#a8d5ba", "warning": "#f9d976", "danger": "#e07a7a", "info": "#a8c5e0" }
+    },
+    {
+      "key": "grote-smurf", "label": "Grote Smurf", "mode": "light", "groep": "overig",
+      "omschrijving": "Smurfenblauw met de rode muts van Grote Smurf.",
+      "kleuren": { "bg": "#e8f3fc", "surface": "#fbfdff", "hover": "#f1f7fd", "subtle": "#ddedf9", "border": "#c5dcef", "accent-soft": "#f8dcd9", "accent": "#c8102e", "accent-2": "#2b6cb0", "text": "#15305a", "text-muted": "#56739a", "success": "#4f9d55", "warning": "#f2c94c", "danger": "#a4243b", "info": "#4a9be0" }
+    },
+    {
+      "key": "vice-city", "label": "Vice City", "mode": "light", "groep": "overig",
+      "omschrijving": "Pastel zonsondergang aan de kust: lavendel, roze en perzik, met magenta als accent en violet als tweede accent.",
+      "kleuren": { "bg": "#f7e2ee", "surface": "#fffafc", "hover": "#fdf0f5", "subtle": "#f6dcec", "border": "#ecc6dc", "accent-soft": "#fbd3e0", "accent": "#c8186f", "accent-2": "#6a3fb5", "text": "#3b1d4f", "text-muted": "#734470", "success": "#1f8a7a", "warning": "#f39c3d", "danger": "#b3122e", "info": "#4a6fd6" }
+    },
+    {
+      "key": "nord-dark", "label": "Nord Dark", "mode": "dark", "groep": "overig",
+      "omschrijving": "Donker blauwgrijs met ijsblauw accent.",
+      "kleuren": { "bg": "#2e3440", "surface": "#3b4252", "hover": "#353b49", "subtle": "#434c5e", "border": "#4c566a", "accent-soft": "#4a6070", "accent": "#88c0d0", "accent-2": "#81a1c1", "text": "#eceff4", "text-muted": "#a3adbf", "success": "#a3be8c", "warning": "#ebcb8b", "danger": "#bf616a", "info": "#88c0d0" }
+    },
+    {
+      "key": "one-dark", "label": "One Dark", "mode": "dark", "groep": "overig",
+      "omschrijving": "Donker antraciet met helderblauw accent.",
+      "kleuren": { "bg": "#21252b", "surface": "#282c34", "hover": "#242830", "subtle": "#2c313a", "border": "#3e4451", "accent-soft": "#35495d", "accent": "#61afef", "accent-2": "#c678dd", "text": "#abb2bf", "text-muted": "#7f848e", "success": "#98c379", "warning": "#e5c07b", "danger": "#e06c75", "info": "#56b6c2" }
+    }
+  ]
+}

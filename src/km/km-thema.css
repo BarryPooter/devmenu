@@ -1,0 +1,399 @@
+/* ==========================================================================
+   Het Keukenmagazijn · dashboardthema (km-thema.css)
+   Tokens voor kleur, letter, ruimte, vorm en beweging, in 13 thema's.
+   Standaard: Keukenmagazijn Light. Kies een thema met <html data-theme="…">
+   (km-thema.js doet dat en onthoudt de keuze).
+
+   Componenten gebruiken alleen deze tokens, nooit vaste kleuren.
+   Kleuren wijzigen: pas themas.json aan en draai scripts/bouw-thema.py.
+   ========================================================================== */
+
+/* ---------- Lettertypen (lokaal, werkt zonder internet) ---------- */
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url(assets/fonts/Inter-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url(assets/fonts/Inter-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Material Symbols Rounded'; font-style: normal; font-weight: 400; font-display: block;
+  src: url(assets/fonts/MaterialSymbolsRounded.woff2) format('woff2'); }
+
+/* ---------- Kleuren per thema ---------- */
+/* === THEMA'S BEGIN === */
+/* Gegenereerd door scripts/bouw-thema.py uit themas.json. Niet met de hand wijzigen. */
+:root,
+html[data-theme="keukenmagazijn-light"] {
+  --km-bg: #f4f4f2;
+  --km-surface: #ffffff;
+  --km-hover: #fafaf9;
+  --km-subtle: #ebebe8;
+  --km-border: #dcdcd8;
+  --km-accent-soft: #e5f4fb;
+  --km-accent: #007dba;
+  --km-accent-2: #141414;
+  --km-text: #2b2b2b;
+  --km-text-muted: #5c5c5a;
+  --km-success: #8cb369;
+  --km-warning: #f4a261;
+  --km-danger: #e5484d;
+  --km-info: #0095da;
+  --km-on-accent: #ffffff;
+  --km-chart-1: #007dba; --km-chart-2: #eb6834; --km-chart-3: #1baf7a; --km-chart-4: #eda100; --km-chart-5: #e87ba4; --km-chart-6: #008300; --km-chart-7: #6250d6; --km-chart-8: #e34948;
+  color-scheme: light;
+}
+/* Zonder gekozen thema en met het systeem op donker: Keukenmagazijn Dark. */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) {
+    --km-bg: #141414;
+    --km-surface: #1e1e1d;
+    --km-hover: #191918;
+    --km-subtle: #2b2b2a;
+    --km-border: #3a3a38;
+    --km-accent-soft: #123a4d;
+    --km-accent: #4cc3f5;
+    --km-accent-2: #0095da;
+    --km-text: #ebebe8;
+    --km-text-muted: #8d8d8a;
+    --km-success: #8cb369;
+    --km-warning: #f4a261;
+    --km-danger: #e5484d;
+    --km-info: #4cc3f5;
+    --km-on-accent: #141414;
+    --km-chart-1: #0095da; --km-chart-2: #d95926; --km-chart-3: #199e70; --km-chart-4: #c98500; --km-chart-5: #d55181; --km-chart-6: #008300; --km-chart-7: #9085e9; --km-chart-8: #e66767;
+    color-scheme: dark;
+  }
+}
+html[data-theme="keukenmagazijn-dark"] {
+  --km-bg: #141414;
+  --km-surface: #1e1e1d;
+  --km-hover: #191918;
+  --km-subtle: #2b2b2a;
+  --km-border: #3a3a38;
+  --km-accent-soft: #123a4d;
+  --km-accent: #4cc3f5;
+  --km-accent-2: #0095da;
+  --km-text: #ebebe8;
+  --km-text-muted: #8d8d8a;
+  --km-success: #8cb369;
+  --km-warning: #f4a261;
+  --km-danger: #e5484d;
+  --km-info: #4cc3f5;
+  --km-on-accent: #141414;
+  --km-chart-1: #0095da; --km-chart-2: #d95926; --km-chart-3: #199e70; --km-chart-4: #c98500; --km-chart-5: #d55181; --km-chart-6: #008300; --km-chart-7: #9085e9; --km-chart-8: #e66767;
+  color-scheme: dark;
+}
+html[data-theme="peach"] {
+  --km-bg: #faf7f5;
+  --km-surface: #fffcfa;
+  --km-hover: #fcf9f8;
+  --km-subtle: #ffe5d9;
+  --km-border: #d8e2dc;
+  --km-accent-soft: #ffcad4;
+  --km-accent: #f4acb7;
+  --km-accent-2: #9d8189;
+  --km-text: #5c4a51;
+  --km-text-muted: #b8a5ab;
+  --km-success: #a8d5ba;
+  --km-warning: #f9d976;
+  --km-danger: #e07a7a;
+  --km-info: #a8c5e0;
+  --km-on-accent: #1a1a1a;
+  --km-chart-1: #007dba; --km-chart-2: #eb6834; --km-chart-3: #1baf7a; --km-chart-4: #eda100; --km-chart-5: #e87ba4; --km-chart-6: #008300; --km-chart-7: #6250d6; --km-chart-8: #e34948;
+  color-scheme: light;
+}
+html[data-theme="peach-dark"] {
+  --km-bg: #181825;
+  --km-surface: #1e1e2e;
+  --km-hover: #1b1b2a;
+  --km-subtle: #313244;
+  --km-border: #45475a;
+  --km-accent-soft: #4b3b4a;
+  --km-accent: #eba0ac;
+  --km-accent-2: #cba6f7;
+  --km-text: #cdd6f4;
+  --km-text-muted: #7f849c;
+  --km-success: #a6e3a1;
+  --km-warning: #f9e2af;
+  --km-danger: #f38ba8;
+  --km-info: #89b4fa;
+  --km-on-accent: #181825;
+  --km-chart-1: #0095da; --km-chart-2: #d95926; --km-chart-3: #199e70; --km-chart-4: #c98500; --km-chart-5: #d55181; --km-chart-6: #008300; --km-chart-7: #9085e9; --km-chart-8: #e66767;
+  color-scheme: dark;
+}
+html[data-theme="solarized"] {
+  --km-bg: #fdf6e3;
+  --km-surface: #fffcf4;
+  --km-hover: #fef9ea;
+  --km-subtle: #eee8d5;
+  --km-border: #e4ddc8;
+  --km-accent-soft: #cfe3f1;
+  --km-accent: #268bd2;
+  --km-accent-2: #586e75;
+  --km-text: #073642;
+  --km-text-muted: #93a1a1;
+  --km-success: #a8d5ba;
+  --km-warning: #f9d976;
+  --km-danger: #e07a7a;
+  --km-info: #a8c5e0;
+  --km-on-accent: #1a1a1a;
+  --km-chart-1: #007dba; --km-chart-2: #eb6834; --km-chart-3: #1baf7a; --km-chart-4: #eda100; --km-chart-5: #e87ba4; --km-chart-6: #008300; --km-chart-7: #6250d6; --km-chart-8: #e34948;
+  color-scheme: light;
+}
+html[data-theme="solarized-dark"] {
+  --km-bg: #002b36;
+  --km-surface: #073642;
+  --km-hover: #04303c;
+  --km-subtle: #16404b;
+  --km-border: #2b4f59;
+  --km-accent-soft: #0e4962;
+  --km-accent: #268bd2;
+  --km-accent-2: #2aa198;
+  --km-text: #eee8d5;
+  --km-text-muted: #839496;
+  --km-success: #859900;
+  --km-warning: #b58900;
+  --km-danger: #dc322f;
+  --km-info: #2aa198;
+  --km-on-accent: #1a1a1a;
+  --km-chart-1: #0095da; --km-chart-2: #d95926; --km-chart-3: #199e70; --km-chart-4: #c98500; --km-chart-5: #d55181; --km-chart-6: #008300; --km-chart-7: #9085e9; --km-chart-8: #e66767;
+  color-scheme: dark;
+}
+html[data-theme="gruvbox"] {
+  --km-bg: #fbf1c7;
+  --km-surface: #f9f5d7;
+  --km-hover: #faf3cf;
+  --km-subtle: #ebdbb2;
+  --km-border: #d5c4a1;
+  --km-accent-soft: #f2d5b0;
+  --km-accent: #d65d0e;
+  --km-accent-2: #7c6f64;
+  --km-text: #3c3836;
+  --km-text-muted: #928374;
+  --km-success: #a8d5ba;
+  --km-warning: #f9d976;
+  --km-danger: #e07a7a;
+  --km-info: #a8c5e0;
+  --km-on-accent: #1a1a1a;
+  --km-chart-1: #007dba; --km-chart-2: #eb6834; --km-chart-3: #1baf7a; --km-chart-4: #eda100; --km-chart-5: #e87ba4; --km-chart-6: #008300; --km-chart-7: #6250d6; --km-chart-8: #e34948;
+  color-scheme: light;
+}
+html[data-theme="gruvbox-dark"] {
+  --km-bg: #1d2021;
+  --km-surface: #282828;
+  --km-hover: #222424;
+  --km-subtle: #3c3836;
+  --km-border: #504945;
+  --km-accent-soft: #573b25;
+  --km-accent: #fe8019;
+  --km-accent-2: #83a598;
+  --km-text: #ebdbb2;
+  --km-text-muted: #a89984;
+  --km-success: #b8bb26;
+  --km-warning: #fabd2f;
+  --km-danger: #fb4934;
+  --km-info: #83a598;
+  --km-on-accent: #1a1a1a;
+  --km-chart-1: #0095da; --km-chart-2: #d95926; --km-chart-3: #199e70; --km-chart-4: #c98500; --km-chart-5: #d55181; --km-chart-6: #008300; --km-chart-7: #9085e9; --km-chart-8: #e66767;
+  color-scheme: dark;
+}
+html[data-theme="nature"] {
+  --km-bg: #fbf1c7;
+  --km-surface: #f9f5d7;
+  --km-hover: #faf3cf;
+  --km-subtle: #ebdbb2;
+  --km-border: #d5c4a1;
+  --km-accent-soft: #e3e4b5;
+  --km-accent: #a7b257;
+  --km-accent-2: #7c6f64;
+  --km-text: #3c3836;
+  --km-text-muted: #928374;
+  --km-success: #a8d5ba;
+  --km-warning: #f9d976;
+  --km-danger: #e07a7a;
+  --km-info: #a8c5e0;
+  --km-on-accent: #1a1a1a;
+  --km-chart-1: #007dba; --km-chart-2: #eb6834; --km-chart-3: #1baf7a; --km-chart-4: #eda100; --km-chart-5: #e87ba4; --km-chart-6: #008300; --km-chart-7: #6250d6; --km-chart-8: #e34948;
+  color-scheme: light;
+}
+html[data-theme="grote-smurf"] {
+  --km-bg: #e8f3fc;
+  --km-surface: #fbfdff;
+  --km-hover: #f1f7fd;
+  --km-subtle: #ddedf9;
+  --km-border: #c5dcef;
+  --km-accent-soft: #f8dcd9;
+  --km-accent: #c8102e;
+  --km-accent-2: #2b6cb0;
+  --km-text: #15305a;
+  --km-text-muted: #56739a;
+  --km-success: #4f9d55;
+  --km-warning: #f2c94c;
+  --km-danger: #a4243b;
+  --km-info: #4a9be0;
+  --km-on-accent: #ffffff;
+  --km-chart-1: #007dba; --km-chart-2: #eb6834; --km-chart-3: #1baf7a; --km-chart-4: #eda100; --km-chart-5: #e87ba4; --km-chart-6: #008300; --km-chart-7: #6250d6; --km-chart-8: #e34948;
+  color-scheme: light;
+}
+html[data-theme="vice-city"] {
+  --km-bg: #f7e2ee;
+  --km-surface: #fffafc;
+  --km-hover: #fdf0f5;
+  --km-subtle: #f6dcec;
+  --km-border: #ecc6dc;
+  --km-accent-soft: #fbd3e0;
+  --km-accent: #c8186f;
+  --km-accent-2: #6a3fb5;
+  --km-text: #3b1d4f;
+  --km-text-muted: #734470;
+  --km-success: #1f8a7a;
+  --km-warning: #f39c3d;
+  --km-danger: #b3122e;
+  --km-info: #4a6fd6;
+  --km-on-accent: #ffffff;
+  --km-chart-1: #007dba; --km-chart-2: #eb6834; --km-chart-3: #1baf7a; --km-chart-4: #eda100; --km-chart-5: #e87ba4; --km-chart-6: #008300; --km-chart-7: #6250d6; --km-chart-8: #e34948;
+  color-scheme: light;
+}
+html[data-theme="nord-dark"] {
+  --km-bg: #2e3440;
+  --km-surface: #3b4252;
+  --km-hover: #353b49;
+  --km-subtle: #434c5e;
+  --km-border: #4c566a;
+  --km-accent-soft: #4a6070;
+  --km-accent: #88c0d0;
+  --km-accent-2: #81a1c1;
+  --km-text: #eceff4;
+  --km-text-muted: #a3adbf;
+  --km-success: #a3be8c;
+  --km-warning: #ebcb8b;
+  --km-danger: #bf616a;
+  --km-info: #88c0d0;
+  --km-on-accent: #1a1a1a;
+  --km-chart-1: #0095da; --km-chart-2: #d95926; --km-chart-3: #199e70; --km-chart-4: #c98500; --km-chart-5: #d55181; --km-chart-6: #008300; --km-chart-7: #9085e9; --km-chart-8: #e66767;
+  color-scheme: dark;
+}
+html[data-theme="one-dark"] {
+  --km-bg: #21252b;
+  --km-surface: #282c34;
+  --km-hover: #242830;
+  --km-subtle: #2c313a;
+  --km-border: #3e4451;
+  --km-accent-soft: #35495d;
+  --km-accent: #61afef;
+  --km-accent-2: #c678dd;
+  --km-text: #abb2bf;
+  --km-text-muted: #7f848e;
+  --km-success: #98c379;
+  --km-warning: #e5c07b;
+  --km-danger: #e06c75;
+  --km-info: #56b6c2;
+  --km-on-accent: #1a1a1a;
+  --km-chart-1: #0095da; --km-chart-2: #d95926; --km-chart-3: #199e70; --km-chart-4: #c98500; --km-chart-5: #d55181; --km-chart-6: #008300; --km-chart-7: #9085e9; --km-chart-8: #e66767;
+  color-scheme: dark;
+}
+/* === THEMA'S EIND === */
+
+/* ---------- Afgeleid van de themakleuren (geldt voor elk thema) ---------- */
+:root, html[data-theme] {
+  /* Accentschaal: 50–400 = accent in het oppervlak, 600–950 = accent in de tekstkleur */
+  --km-accent-50:  color-mix(in oklab, var(--km-accent) 10%, var(--km-surface));
+  --km-accent-100: color-mix(in oklab, var(--km-accent) 18%, var(--km-surface));
+  --km-accent-200: color-mix(in oklab, var(--km-accent) 32%, var(--km-surface));
+  --km-accent-300: color-mix(in oklab, var(--km-accent) 50%, var(--km-surface));
+  --km-accent-400: color-mix(in oklab, var(--km-accent) 75%, var(--km-surface));
+  --km-accent-500: var(--km-accent);
+  --km-accent-600: color-mix(in oklab, var(--km-accent) 85%, var(--km-text));
+  --km-accent-700: color-mix(in oklab, var(--km-accent) 70%, var(--km-text));
+  --km-accent-800: color-mix(in oklab, var(--km-accent) 55%, var(--km-text));
+  --km-accent-900: color-mix(in oklab, var(--km-accent) 42%, var(--km-text));
+  --km-accent-950: color-mix(in oklab, var(--km-accent) 30%, var(--km-text));
+
+  /* Statuskleuren als zacht vlak en als leesbare tekst (pills, meldingen, trends) */
+  --km-success-soft: color-mix(in oklab, var(--km-success) 22%, var(--km-surface));
+  --km-warning-soft: color-mix(in oklab, var(--km-warning) 24%, var(--km-surface));
+  --km-danger-soft:  color-mix(in oklab, var(--km-danger) 18%, var(--km-surface));
+  --km-info-soft:    color-mix(in oklab, var(--km-info) 20%, var(--km-surface));
+  --km-success-ink:  color-mix(in oklab, var(--km-success) 45%, var(--km-text));
+  --km-warning-ink:  color-mix(in oklab, var(--km-warning) 40%, var(--km-text));
+  --km-danger-ink:   color-mix(in oklab, var(--km-danger) 60%, var(--km-text));
+  --km-info-ink:     color-mix(in oklab, var(--km-info) 45%, var(--km-text));
+
+  /* Tekst tussen tekst en gedempt in (lead, uitleg) */
+  --km-text-soft: color-mix(in oklab, var(--km-text) 78%, var(--km-bg));
+
+  /* Grafieken: assen en rasterlijnen terughoudend, reekskleuren in --km-chart-1 … 8 */
+  --km-chart-grid: color-mix(in oklab, var(--km-border) 70%, var(--km-surface));
+  --km-chart-axis: var(--km-border);
+  --km-chart-label: var(--km-text-muted);
+}
+
+/* ---------- Vorm, schaduw, beweging, ruimte, letter ---------- */
+:root {
+  /* Radius: hoe groter het vlak, hoe ronder. Een element in een kaart is nooit ronder dan de kaart. */
+  --km-radius-sm: 8px;      /* icoonknoppen, kleine chips, kleine knoppen, menu-items */
+  --km-radius-md: 12px;     /* knoppen, invoer, meldingen */
+  --km-radius-lg: 16px;     /* kaarten, dialogen */
+  --km-radius-xl: 24px;     /* grote paginapanelen */
+  --km-radius-full: 9999px; /* pills, avatars */
+
+  /* Schaduw: altijd samen met een rand van 1px (in donkere thema's zie je schaduw nauwelijks) */
+  --km-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / .1), 0 1px 2px -1px rgb(0 0 0 / .1);   /* kaart in rust */
+  --km-shadow-md: 0 4px 6px -1px rgb(0 0 0 / .1), 0 2px 4px -2px rgb(0 0 0 / .1); /* hover, geselecteerd */
+  --km-shadow-lg: 0 10px 15px -3px rgb(0 0 0 / .1), 0 4px 6px -4px rgb(0 0 0 / .1); /* dropdowns, zijmenu */
+  --km-shadow-2xl: 0 25px 50px -12px rgb(0 0 0 / .25);                            /* dialogen */
+
+  /* Beweging */
+  --km-duration-fast: 150ms;  /* kleurwissels */
+  --km-duration: 200ms;       /* standaard: knoppen, kaarten */
+  --km-duration-slow: 300ms;  /* panelen open en dicht */
+  --km-ease: cubic-bezier(.4, 0, .2, 1);
+  --km-ease-out: cubic-bezier(0, 0, .2, 1); /* binnenkomen */
+  --km-ease-in: cubic-bezier(.4, 0, 1, 1);  /* weggaan */
+  --km-lift: -2px;                          /* klikbare kaart bij hover */
+
+  /* Ruimte: veelvouden van 4px */
+  --km-space-1: 4px; --km-space-2: 8px; --km-space-3: 12px; --km-space-4: 16px;
+  --km-space-5: 20px; --km-space-6: 24px; --km-space-8: 32px; --km-space-10: 40px;
+
+  /* Letter */
+  --km-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --km-font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --km-text-xs: 12px;   /* labels, hulptekst (600) */
+  --km-text-sm: 14px;   /* gewone tekst (400) */
+  --km-text-md: 16px;
+  --km-text-lg: 18px;   /* sectiekop (700) */
+  --km-text-xl: 24px;   /* paginatitel (700), KPI-waarde */
+  --km-text-2xl: 30px;
+
+  /* Maten */
+  --km-topbar-h: 56px;
+  --km-sidebar-w: 260px;
+  --km-sidebar-smal: 64px;   /* ingeklapt zijmenu: alleen iconen */
+  --km-content-max: 1440px;
+
+  /* Overlay en focus */
+  --km-overlay: rgb(0 0 0 / .5);           /* met backdrop-filter: blur(4px) */
+  --km-focus: 2px solid var(--km-accent);  /* outline bij :focus-visible, offset 2px */
+}
+
+/* ---------- Tekstgrootte (Klein / Normaal / Groot) voor de hele pagina ---------- */
+html[data-km-tekst="klein"] { zoom: .9; }
+html[data-km-tekst="groot"] { zoom: 1.125; }
+
+/* ---------- Basis ---------- */
+html { background: var(--km-bg); }
+body {
+  margin: 0;
+  background: var(--km-bg);
+  color: var(--km-text);
+  font-family: var(--km-font);
+  font-size: var(--km-text-sm);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: var(--km-focus); outline-offset: 2px; }
+::selection { background: var(--km-accent-200); color: var(--km-text); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

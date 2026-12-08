@@ -1,0 +1,48 @@
+# Devmenu
+
+Windows-only popup/terminal menu to start, stop and open local dev environments (Windows and WSL), plus an EC2 -> SSH config sync. Distributed as a portable `devmenu.exe`.
+
+## Stack
+
+- Language / runtime: PowerShell 7 (scripts), C# 5 (launcher, compiled with the .NET Framework `csc.exe` that ships with Windows)
+- Framework: WinForms, custom-painted controls
+- Key libraries: none; KM huisstijl theme files in `src/km/` (copied unchanged from the km-huisstijl repo)
+- Package manager: none
+
+## Commands
+
+| Task       | Command                         |
+|------------|---------------------------------|
+| Run        | `pwsh ./src/devmenu.ps1 gui` (or no argument for the terminal menu) |
+| Status     | `pwsh ./src/devmenu.ps1 status` |
+| Build      | `./build.ps1 [-Version 1.00.00]` -> `dist/devmenu.exe` (also parses every script) |
+| Test       | <no test suite yet; build.ps1 does a syntax check> |
+
+## Structure
+
+- `src/` — the scripts embedded in the exe: `devmenu.ps1` (entry, terminal menu), `devlib.ps1` (config, process/status logic), `devgui.ps1` (popup, theme picker, Km* UI helpers), `deveditor.ps1` (project editor)
+- `src/samples/` — first-run configs copied to `%LOCALAPPDATA%\devmenu\`
+- `src/ssh-sync/` — `Sync-SshHosts.ps1` (read-only `aws ec2 describe-instances` -> `~/.ssh/config.d/aws.conf`)
+- `launcher/` — `DevmenuLauncher.cs`: extracts the embedded scripts per build to `%LOCALAPPDATA%\devmenu\app\<version>-<hash>\` and runs pwsh
+- `.github/workflows/release.yml` — builds and attaches the exe on a published release
+
+## Conventions
+
+- User data never lives next to the code: `%LOCALAPPDATA%\devmenu` (override with `DEVMENU_HOME` for tests).
+- UI text in Dutch, code and comments in English.
+- Colours only from the theme tokens (`$script:Pal[...]`); status is never colour-only.
+- Version format `1.00.00`, no `v` prefix.
+
+## Pitfalls
+
+- PowerShell variables are case-insensitive: `$p`/`$P`, `$t`/`$T`, `$z`/`$Z` clash (palette is `$script:Pal`).
+- `[Math]::Min(1, $double)` picks the int overload; use `1.0`.
+- A statement line inside `@( ... )` that outputs a 2-element array is unrolled; prefix it with `,`.
+- Test the GUI with in-process `DrawToBitmap` captures, never with synthetic mouse clicks.
+- The launcher must compile with C# 5 (no string interpolation, no `?.`).
+
+## Out of scope / don't
+
+- Stop commands must never delete data (`down -v`, `ddev delete`, DB resets); the editor enforces this.
+- AWS access stays read-only.
+- Never commit personal configs, IPs, account ids or key names.
