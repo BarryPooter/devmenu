@@ -6,7 +6,7 @@ function New-KmTextField([int]$x, [int]$y, [int]$w, [int]$h, [switch]$Multi) {
     $z = $script:Zoom
     $frame = [Windows.Forms.Panel]@{ Location = [Drawing.Point]::new($x, $y); Size = [Drawing.Size]::new($w, $h); BackColor = [Drawing.Color]::Transparent }
     Set-DoubleBuffer $frame
-    $tb = [Windows.Forms.TextBox]@{ BorderStyle = 'None'; Multiline = [bool]$Multi; AcceptsReturn = [bool]$Multi; WordWrap = $false; Font = (Get-KmFont 9) }
+    $tb = [Windows.Forms.TextBox]@{ BorderStyle = 'None'; Multiline = [bool]$Multi; AcceptsReturn = [bool]$Multi; WordWrap = $false; Font = (Get-KmFont 9 -Control) }
     $tb.Width = $w - [int](22 * $z)
     if ($Multi) { $tb.Location = [Drawing.Point]::new([int](11 * $z), [int](8 * $z)); $tb.Height = $h - [int](16 * $z); $tb.ScrollBars = 'None' }
     else { $tb.Location = [Drawing.Point]::new([int](11 * $z), [int](($h - $tb.PreferredHeight) / 2) + 1) }
@@ -179,7 +179,7 @@ function Show-DevProjectEditor($owner, [hashtable]$running = @{}) {
         $l = New-KmLabel $text $x $y 8.5 'text' 'Bold'; $gp.Controls.Add($l)
         if ($hint) { $gp.Controls.Add((New-KmLabel $hint ($x + $l.PreferredWidth + (& $sz 6)) ($y + 1) 7.5 'text-muted')) } }
     $gField = { param($x, $y, $w) $tb = New-KmTextField $x ($y + (& $sz 20)) $w $fh; $gp.Controls.Add($tb.Parent); $tb }
-    & $gCaption 'Naam' 'op de knop boven de kaarten' $fx 0; $gName = & $gField $fx 0 (& $sz 300)
+    & $gCaption 'Naam' 'het tabje boven de kaarten' $fx 0; $gName = & $gField $fx 0 (& $sz 300)
     & $gCaption 'Key' 'a-z, 0-9, -' ($fx + (& $sz 312)) 0; $gKey = & $gField ($fx + (& $sz 312)) 0 (& $sz 190)
     & $gCaption 'Projecten' 'aanvinken; de volgorde is de startvolgorde, stoppen gaat andersom' $fx (& $sz 70)
     $mRowH = & $sz 36; $mTop = & $sz 92
@@ -262,10 +262,10 @@ function Show-DevProjectEditor($owner, [hashtable]$running = @{}) {
     $save = New-KmButton 'Opslaan' ([string][char]0xE74E) 'primary' { & $doSave } 'Opslaan en het devmenu opnieuw opbouwen'
     $cancelBtn = New-KmButton 'Annuleren' '' 'secondary' { & $cancel }
     $save.Location = [Drawing.Point]::new($fx + $fw - $save.Width, $btnY); $cancelBtn.Location = [Drawing.Point]::new($save.Left - $cancelBtn.Width - (& $sz 8), $btnY)
-    $errIcon = [Windows.Forms.Label]@{ Text = [string][char]0xE7BA; Font = (Get-KmFont 10 -Icon); AutoSize = $true; BackColor = [Drawing.Color]::Transparent; Visible = $false
+    $errIcon = [Windows.Forms.Label]@{ Text = [string][char]0xE7BA; Font = (Get-KmFont 10 -Icon -Control); AutoSize = $true; BackColor = [Drawing.Color]::Transparent; Visible = $false
                                        Location = [Drawing.Point]::new($fx, $y6 + (& $sz 70)) }
     Register-KmColor $errIcon 'ForeColor' 'danger-ink'
-    $errLbl = [Windows.Forms.Label]@{ AutoSize = $false; Font = (Get-KmFont 8); BackColor = [Drawing.Color]::Transparent; UseMnemonic = $false
+    $errLbl = [Windows.Forms.Label]@{ AutoSize = $false; Font = (Get-KmFont 8 -Control); BackColor = [Drawing.Color]::Transparent; UseMnemonic = $false
                                       Location = [Drawing.Point]::new($fx + (& $sz 22), $y6 + (& $sz 70)); Size = [Drawing.Size]::new($cancelBtn.Left - $fx - (& $sz 30), $btnY + $save.Height - $y6 - (& $sz 70)) }
     Register-KmColor $errLbl 'ForeColor' 'danger-ink'
     $dlg.Controls.AddRange(@($save, $cancelBtn, $errIcon, $errLbl))

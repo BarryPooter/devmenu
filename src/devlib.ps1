@@ -611,6 +611,49 @@ function Set-DevAutostart([bool]$On) {
     $sc.Description = 'Devmenu in het systeemvak'; $sc.Save()
 }
 
+# Adds a project to a group or removes it (keeping the start order of the others) and saves. Returns validation errors.
+function Set-DevProjectGroup([string]$Key, [string]$Group, [bool]$Member) {
+    $groups = @(foreach ($g in @(Get-DevGroups)) {
+        $m = @($g.Members)
+        if ($g.Key -eq $Group) {
+            if (-not $Member) { $m = @($m | Where-Object { $_ -ne $Key }) } elseif ($Key -notin $m) { $m += $Key }
+        }
+        @{ Key = $g.Key; Label = $g.Label; Members = $m } })
+    Save-DevProjects (Get-DevProjects) $script:ConfigPath $groups
+}
+
+# ======================= updates =======================
+# Releases of the public repo; DEVMENU_UPDATE_URL points elsewhere for tests and forks.
+$script:UpdateUrl = if ($env:DEVMENU_UPDATE_URL) { $env:DEVMENU_UPDATE_URL } else { 'https://api.github.com/repos/BarryPooter/devmenu/releases/latest' }
+
+# A newer release than the running exe: @{ Version; Url; Digest }, else $null. Only when started from the exe.
+function Get-DevUpdate {
+    if (-not ($env:DEVMENU_EXE -and $env:DEVMENU_VERSION)) { return $null }
+    $rel = Invoke-RestMethod $script:UpdateUrl -Headers @{ 'User-Agent' = 'devmenu'; Accept = 'application/vnd.github+json' } -TimeoutSec 15
+    $asset = $rel.assets | Where-Object name -eq 'devmenu.exe' | Select-Object -First 1
+    if (-not $asset -or [version]$rel.tag_name -le [version]$env:DEVMENU_VERSION) { return $null }
+    @{ Version = "$($rel.tag_name)"; Url = $asset.browser_download_url; Digest = "$($asset.digest)" }
+}
+
+# Downloads next to the exe, checks digest and version, then swaps: exe -> .old, .new -> exe. The old exe stays on any error.
+function Install-DevUpdate($Update, [string]$Exe = $env:DEVMENU_EXE) {
+    $new = "$Exe.new"; $old = "$Exe.old"
+    try {
+        Invoke-WebRequest $Update.Url -OutFile $new -Headers @{ 'User-Agent' = 'devmenu' } -TimeoutSec 120
+        if ($Update.Digest -match '^sha256:([0-9a-fA-F]{64})$' -and (Get-FileHash $new -Algorithm SHA256).Hash -ne $Matches[1]) { throw 'het controlegetal klopt niet' }
+        $ver = [Diagnostics.FileVersionInfo]::GetVersionInfo($new).ProductVersion
+        if ($ver -ne $Update.Version) { throw "het bestand heeft versie '$ver'" }
+    } catch { Remove-Item $new -ErrorAction SilentlyContinue; throw "Update naar $($Update.Version) mislukt: $($_.Exception.Message)" }
+    Remove-Item $old -ErrorAction SilentlyContinue
+    Move-Item $Exe $old
+    try { Move-Item $new $Exe } catch { Move-Item $old $Exe; throw "Update naar $($Update.Version) mislukt: $($_.Exception.Message)" }
+}
+
+# Starts the (new) exe a few seconds from now, after this process has quit and closed its window.
+function Start-DevExeDelayed([string]$Exe = $env:DEVMENU_EXE) {
+    Start-Process cmd.exe -ArgumentList '/d', '/c', "ping -n 4 127.0.0.1 >nul & start `"`" `"$Exe`" gui" -WindowStyle Hidden
+}
+
 function Invoke-DevAction([string]$Key, [string]$Action) {
     $p = Get-DevProject $Key
     switch ($Action) {

@@ -71,6 +71,7 @@ static class DevmenuLauncher
         }
         // The scripts use this for the "start with Windows" shortcut.
         Environment.SetEnvironmentVariable("DEVMENU_EXE", Application.ExecutablePath);   // inherited by pwsh
+        Environment.SetEnvironmentVariable("DEVMENU_VERSION", BuildInfo.Version);         // for the update check
         Process.Start(psi);
         return 0;
     }

@@ -29,6 +29,6 @@
         }
     )
     Groups   = @(
-        @{ Key = 'alles'; Label = 'Alles'; Members = @('voorbeeld-app', 'voorbeeld-ddev') }
+        @{ Key = 'stack'; Label = 'Hele stack'; Members = @('voorbeeld-app', 'voorbeeld-ddev') }
     )
 }
