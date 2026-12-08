@@ -27,10 +27,9 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
   - Via dat menu start of stop je ook projecten en groepen.
   - Het start standaard mee met Windows. Dat zet je uit met **Met Windows opstarten** in hetzelfde menu.
 - **Meldingen**: je krijgt een melding als een project vanzelf stopt, of als het 60 seconden na de start nog niet bereikbaar is. Een klik op de melding opent het log van dat project.
-- **Groepen**: start meerdere projecten in één keer, bijvoorbeeld api + frontend.
-  - Ze starten op volgorde: na elk project wacht het devmenu tot de hoofdpoort luistert (maximaal 90 seconden).
-  - Stoppen gaat in omgekeerde volgorde.
-  - De knoppen staan boven de kaarten. Je beheert groepen in de editor, onder **Groepen**.
+- **Groepen als tabjes**: **Alle** plus een tabje per groep, bijvoorbeeld api + frontend. Een project mag in meerdere groepen.
+  - **Groep starten** start de projecten op volgorde: na elk project wacht het devmenu tot de hoofdpoort luistert (maximaal 90 seconden). Stoppen gaat in omgekeerde volgorde.
+  - Een project zet je in een groep via het rechtsklikmenu (**Groepen**) of in de editor, onder **Groepen**. Daar maak je ook nieuwe groepen.
 - **Zoeken**: met `/` of `Ctrl+K` filter je op naam, key of branch. `Enter` start of stopt de eerste treffer.
 - **Toetsen**: `1`-`9` starten of stoppen een project.
 - **Docker-overzicht**: klik op **Docker actief** in de kop. Je ziet:
@@ -45,6 +44,8 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
   - Windows-projecten draaien via `pwsh`;
   - WSL-projecten draaien via bash, met nvm geladen;
   - Docker Compose en DDEV worden herkend.
+- **Bijwerken**: het devmenu kijkt bij het starten en elke 6 uur of er een nieuwe release is. Is die er, dan klik je op **Bijwerken naar …** onderin. De nieuwe exe wordt gecontroleerd (controlegetal en versie) en het devmenu herstart vanzelf.
+- **Scherp op elk scherm**: het devmenu schaalt mee met de schaal van het scherm waarop het staat, ook als je het naar een ander scherm sleept.
 - **Thema's**: alle 13 thema's uit de KM-huisstijl, met Keukenmagazijn Light als standaard, en de tekstgrootte Klein, Normaal of Groot. Ze staan achter de paletknop.
 - **SSH-servers syncen**:
   - haalt de draaiende EC2-servers op met de AWS CLI (alleen lezen) en zet ze in `~/.ssh/config.d/aws.conf`;
@@ -67,7 +68,7 @@ Alles van jou staat in `%LOCALAPPDATA%\devmenu\`:
 |---|---|
 | `projects.psd1` | Je projecten. De eerste keer staan er twee voorbeelden en een groep in. Bewerk ze via het potlood. |
 | `ssh-sync.psd1` | AWS-profielen, regio's, de loginnaam per server en welke sleutel bij welk key pair hoort. |
-| `window.json` | Positie van het venster, het thema, de tekstgrootte en of het devmenu met Windows mee start. |
+| `window.json` | Positie van het venster, het thema, de tekstgrootte, het gekozen tabje en of het devmenu met Windows mee start. |
 | `logs\` | Het log per project. |
 
 De exe pakt zijn scripts uit naar `%LOCALAPPDATA%\devmenu\app\`. Een nieuwe versie ruimt de oude versie zelf op.
