@@ -5,6 +5,7 @@
 #         (no `docker compose down -v`, no `ddev delete`, no DB resets).
 # Ports:  checked for the status light; first one is the main port.
 # Docker: none | compose (docker compose ps in Dir) | ddev:<name> (ddev web container)
+# Groups: start their members in order (waiting for each main port) and stop them in reverse.
 @{
     Distro   = 'Ubuntu-24.04'
     Projects = @(
@@ -26,5 +27,8 @@
             Url = 'https://voorbeeld-site.ddev.site'
             Links = @{}
         }
+    )
+    Groups   = @(
+        @{ Key = 'alles'; Label = 'Alles'; Members = @('voorbeeld-app', 'voorbeeld-ddev') }
     )
 }

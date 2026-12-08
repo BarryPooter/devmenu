@@ -176,6 +176,7 @@ function New-KmButton([string]$text, [string]$icon, [string]$variant, [scriptblo
     $p.Add_MouseEnter({ $this.Tag.Hover = $true; $this.Invalidate() })
     $p.Add_MouseLeave({ $this.Tag.Hover = $false; $this.Invalidate() })
     $p.Add_Click({ & $this.Tag.Click $this })
+    $p.Add_EnabledChanged({ $this.Invalidate() })
     $p.Add_Paint({
         $t = $this.Tag; $g = $_.Graphics; $P = $script:Pal
         $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
@@ -203,6 +204,7 @@ function New-KmButton([string]$text, [string]$icon, [string]$variant, [scriptblo
             }
         }
         $path.Dispose()
+        if (-not $this.Enabled) { $fg = $P['text-muted'] }
         $br = [Drawing.SolidBrush]::new($fg)
         $sf = [Drawing.StringFormat]::new(); $sf.LineAlignment = 'Center'
         if ($t.Variant -eq 'icon') {
@@ -342,11 +344,15 @@ function Show-KmThemePicker($owner, [scriptblock]$onTheme, [scriptblock]$onSize)
 
 # ======================= main window =======================
 
-function Show-DevGui {
-    do { $again = Show-DevGuiOnce | Select-Object -Last 1 } while ($again)   # $false | 'picker' | 'editor'
+# -Tray: start hidden in the system tray (autostart). The window then only hides on Esc or X; Afsluiten in the tray menu quits.
+function Show-DevGui([switch]$Tray) {
+    $hidden = [bool]$Tray
+    try {
+        do { $again = Show-DevGuiOnce -Hidden:$hidden | Select-Object -Last 1; $hidden = $false } while ($again)   # $false | 'picker' | 'editor'
+    } finally { Remove-DevTray }
 }
 
-function Show-DevGuiOnce {
+function Show-DevGuiOnce([switch]$Hidden) {
     [Windows.Forms.Application]::EnableVisualStyles()
     if (-not ('DevWin' -as [type])) {
         Add-Type -Namespace '' -Name DevWin -MemberDefinition @'
@@ -362,7 +368,10 @@ function Show-DevGuiOnce {
     $script:Themes = Get-KmThemes
     $script:Cfg = @{ X = $saved.X; Y = $saved.Y; Expanded = @($saved.Expanded | Where-Object { $_ })
                      Theme = $(if ($saved.Theme -and ($script:Themes.Key -contains $saved.Theme)) { $saved.Theme } else { 'keukenmagazijn-light' })
-                     TextSize = $(if ($saved.TextSize -in 'klein', 'normaal', 'groot') { $saved.TextSize } else { 'normaal' }) }
+                     TextSize = $(if ($saved.TextSize -in 'klein', 'normaal', 'groot') { $saved.TextSize } else { 'normaal' })
+                     Autostart = $saved.Autostart }
+    # Start with Windows by default (exe only); the tray menu turns it off and that choice is kept.
+    if ($env:DEVMENU_EXE -and $script:Cfg.Autostart -ne $false) { Set-DevAutostart $true; $script:Cfg.Autostart = $true }
     $script:Zoom = @{ klein = 0.9; normaal = 1.0; groot = 1.125 }[$script:Cfg.TextSize]
     $families = [Drawing.Text.InstalledFontCollection]::new().Families.Name
     $script:FontName = if ($families -contains 'Inter') { 'Inter' } else { 'Segoe UI' }
@@ -379,6 +388,7 @@ function Show-DevGuiOnce {
         $script:Pal.Chart = @(1..8 | ForEach-Object { $th.T["chart-$_"] })
     }
     & $setPalette $script:Cfg.Theme
+    Initialize-DevTray
     $z = $script:Zoom
     $sz = { param($n) [int]($n * $script:Zoom) }
 
@@ -388,7 +398,7 @@ function Show-DevGuiOnce {
                                    Font = (Get-KmFont 9); KeyPreview = $true; ShowInTaskbar = $true }
     Set-DoubleBuffer $form
     Register-KmColor $form 'BackColor' 'bg'
-    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false
+    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false; Quit = $false; StartedAt = @{}
                 Work = @{}; WorkJob = $null; WorkHandle = $null; WorkAt = [datetime]::MinValue; TicketsAt = [datetime]::MinValue }
     $editors = Get-DevEditors
     $drag = { if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($form.Handle, 0xA1, 2, 0) } }
@@ -429,16 +439,35 @@ function Show-DevGuiOnce {
         $g.DrawString('Devmenu', (Get-KmFont 15 'Bold'), $tb, 20 * $z, 14 * $z); $tb.Dispose()
     })
     $subtitle = New-KmLabel 'Lokale dev-omgevingen starten' (& $sz 23) (& $sz 46) 8.5 'text-muted'
-    $dockerLbl = New-KmLabel 'Docker' ($W - (& $sz 374)) (& $sz 30) 8.5 'text-muted'
-    $vmLbl = New-KmLabel '' ($W - (& $sz 272)) (& $sz 30) 8.5 'text-muted'
+    $dockerLbl = New-KmLabel 'Docker' ($W - (& $sz 418)) (& $sz 30) 8.5 'text-muted'
+    $dockerLbl.Cursor = 'Hand'
+    $dockerLbl.Add_Click({ Show-DevDockerOverview $form; & $clearHover })
+    $vmLbl = New-KmLabel '' ($W - (& $sz 316)) (& $sz 30) 8.5 'text-muted'
     $themeBtn = New-KmButton '' ([string][char]0xE790) 'icon' { & $openPicker } 'Thema en tekstgrootte'
     $themeBtn.Location = [Drawing.Point]::new($W - (& $sz 96), (& $sz 20))
     $editBtn = New-KmButton '' ([string][char]0xE70F) 'icon' { & $openEditor } 'Projecten bewerken'
     $editBtn.Location = [Drawing.Point]::new($W - (& $sz 140), (& $sz 20))
-    $closeBtn = New-KmButton '' ([string][char]0xE711) 'icon' { $form.Close() } 'Sluiten (Esc)'
+    $closeBtn = New-KmButton '' ([string][char]0xE711) 'icon' { & $hideWindow } 'Verbergen naar het systeemvak (Esc)'
     $closeBtn.Location = [Drawing.Point]::new($W - (& $sz 52), (& $sz 20))
-    $header.Controls.AddRange(@($subtitle, $dockerLbl, $vmLbl, $editBtn, $themeBtn, $closeBtn))
+    $searchBtn = New-KmButton '' ([string][char]0xE721) 'icon' { if ($search.Parent.Visible) { & $closeSearch } else { & $openSearch } } 'Zoeken (/ of Ctrl+K)'
+    $searchBtn.Location = [Drawing.Point]::new($W - (& $sz 184), (& $sz 20))
+    $search = New-KmTextField (& $sz 230) (& $sz 20) (& $sz 260) (& $sz 36)
+    $search.Parent.Visible = $false
+    $search.Add_TextChanged({ & $applyFilter })
+    $header.Controls.AddRange(@($subtitle, $dockerLbl, $vmLbl, $searchBtn, $editBtn, $themeBtn, $closeBtn, $search.Parent))
     foreach ($c in $header, $subtitle) { $c.Add_MouseDown($drag) }
+
+    # ---------------- groups ----------------
+    $groups = @(Get-DevGroups)
+    $groupRow = [Windows.Forms.FlowLayoutPanel]@{ Dock = 'Top'; Height = (& $sz 52); WrapContents = $false; BackColor = [Drawing.Color]::Transparent
+                                                  Padding = [Windows.Forms.Padding]::new((& $sz 20), (& $sz 14), 0, 0); Visible = $groups.Count -gt 0 }
+    $groupRow.Add_MouseDown($drag)
+    $groupBtns = @{}
+    foreach ($g in $groups) {
+        $b = New-KmButton $g.Label ([string][char]0xE768) 'secondary' { & $groupAction $args[0].Tag.Group }
+        $b.Tag.Group = $g; $b.Margin = [Windows.Forms.Padding]::new(0, 0, (& $sz 8), 0)
+        $groupRow.Controls.Add($b); $groupBtns[$g.Key] = $b
+    }
 
     $cardW = $W - (& $sz 40) - [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
     # ---------------- footer ----------------
@@ -482,7 +511,28 @@ function Show-DevGuiOnce {
         $running = $state.Status[$Key] -and $state.Status[$Key].Running
         Invoke-Launcher $Key $(if ($running) { 'stop' } else { 'start' }) -Background
         $state.Pending[$Key] = @{ Since = Get-Date; WasRunning = [bool]$running }
+        if ($running) { $state.StartedAt.Remove($Key) } else { $state.StartedAt[$Key] = Get-Date }   # hang check after 60 s
         & $render $Key
+    }
+    # A group is "up" when all its members run; the button then stops the group (in reverse order).
+    $groupUp = { param($G) $m = @($G.Members); $m.Count -gt 0 -and -not ($m | Where-Object { -not ($state.Status[$_] -and $state.Status[$_].Running) }) }
+    $groupAction = {
+        param($G)
+        $up = & $groupUp $G
+        Invoke-Launcher "group:$($G.Key)" $(if ($up) { 'stop' } else { 'start' }) -Background
+        foreach ($k in $G.Members) {
+            $run = [bool]($state.Status[$k] -and $state.Status[$k].Running)
+            if ($run -eq $up -and $state.Cards[$k] -and -not $state.Pending[$k]) { $state.Pending[$k] = @{ Since = Get-Date; WasRunning = $run }; & $render $k }
+        }
+    }
+    $renderGroups = {
+        foreach ($g in $groups) {
+            $b = $groupBtns[$g.Key]; $up = & $groupUp $g
+            $b.Tag.Icon = [string][char]$(if ($up) { 0xE71A } else { 0xE768 })
+            $names = ($g.Members | ForEach-Object { $pr = Get-DevProject $_; if ($pr) { $pr.Label } else { $_ } }) -join ', '
+            $script:Tips.SetToolTip($b, $(if ($up) { "Groep stoppen (omgekeerde volgorde): $names" } else { "Groep starten op volgorde: $names" }))
+            $b.Invalidate()
+        }
     }
     $toggleLog = {
         param([string]$Key)
@@ -513,7 +563,7 @@ function Show-DevGuiOnce {
         $key = $p.Key
         $panel = [Windows.Forms.Panel]@{ Size = [Drawing.Size]::new($cardW, $RowH + $Shadow); BackColor = [Drawing.Color]::Transparent; Margin = [Windows.Forms.Padding]::new(0, 0, 0, (& $sz 4)) }
         Set-DoubleBuffer $panel
-        $panel.Tag = @{ Key = $key; Index = $i; Hover = $false }
+        $panel.Tag = @{ Key = $key; Index = $i; Hover = $false; Match = $true }
         $panel.Add_Paint({
             $P = $script:Pal; $g = $_.Graphics; $t = $this.Tag; $z = $script:Zoom
             $g.SmoothingMode = 'AntiAlias'
@@ -649,7 +699,7 @@ function Show-DevGuiOnce {
         $state.Hist[$key] = [Collections.Generic.List[double]]::new()
         $i++
     }
-    $form.Controls.Add($body); $form.Controls.Add($footer); $form.Controls.Add($header)
+    $form.Controls.Add($body); $form.Controls.Add($footer); $form.Controls.Add($groupRow); $form.Controls.Add($header)
 
     # ---------------- rendering ----------------
     $nl = [Globalization.CultureInfo]::GetCultureInfo('nl-NL')
@@ -668,7 +718,7 @@ function Show-DevGuiOnce {
         $card.Action.Invalidate()
         $card.Dot.Tag.State = if ($s) { $s.State } else { 'down' }; $card.Dot.Tag.Running = $running; $card.Dot.Invalidate()
         if ($s) {
-            $label = if ($running -and $s.State -eq 'up') { 'Draait' } elseif ($s.State -eq 'partial') { 'Deels / poort bezet' } else { 'Uit' }
+            $label = if ($running -and $s.State -eq 'up') { 'Draait' } elseif ($s.State -eq 'partial') { if ($null -ne $s.Http) { 'Reageert niet goed' } else { 'Deels / poort bezet' } } else { 'Uit' }
             $script:Tips.SetToolTip($card.Dot, "$label - $($s.Detail)")
         }
         $card.Open.Visible = $running; $card.Private.Visible = $running -and [bool]$card.Private.Tag.Url
@@ -707,10 +757,27 @@ function Show-DevGuiOnce {
     # Next git round in ~10 s, after a fetch or pull had time to finish.
     $refreshWorkSoon = { $state.WorkAt = (Get-Date).AddSeconds(-20) }
     $relayout = {
-        $total = $header.Height + $footer.Height + (& $sz 14)
-        foreach ($c in $state.Cards.Values) { $total += $c.Panel.Height + $c.Panel.Margin.Bottom }
+        $total = $header.Height + $footer.Height + (& $sz 14) + $(if ($groups.Count) { $groupRow.Height } else { 0 })
+        foreach ($c in $state.Cards.Values) { if ($c.Panel.Tag.Match) { $total += $c.Panel.Height + $c.Panel.Margin.Bottom } }
         $form.Height = [Math]::Min($total, [Windows.Forms.Screen]::FromControl($form).WorkingArea.Height - 40)
     }
+
+    # ---------------- search ----------------
+    # Filters the cards on name, key or git branch. Match is kept in the Tag: Visible is false for all while the window is hidden.
+    $applyFilter = {
+        $q = $search.Text.Trim()
+        $body.SuspendLayout()
+        foreach ($p in $projects) {
+            $w = $state.Work[$p.Key]
+            $hay = "$($p.Label) $($p.Key) $(if ($w -and $w.Git) { $w.Git.Branch })"
+            $panel = $state.Cards[$p.Key].Panel
+            $panel.Tag.Match = -not $q -or $hay.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0
+            $panel.Visible = $panel.Tag.Match
+        }
+        $body.ResumeLayout(); & $relayout
+    }
+    $openSearch = { $search.Parent.Visible = $true; [void]$search.Focus() }
+    $closeSearch = { $search.Text = ''; $search.Parent.Visible = $false; $form.ActiveControl = $null }
 
     # ---------------- theme switching ----------------
     $applyTheme = {
@@ -747,7 +814,9 @@ function Show-DevGuiOnce {
                 $res = $state.Job.EndInvoke($state.Handle)[0]
                 $now = Get-Date
                 foreach ($p in $projects) {
-                    $s = $res[$p.Key]; $state.Status[$p.Key] = $s
+                    $s = $res[$p.Key]
+                    Update-DevAlerts $state $p $state.Status[$p.Key] $s
+                    $state.Status[$p.Key] = $s
                     if ($null -ne $s.Cpu) {
                         $prev = $state.Prev[$p.Key]
                         if ($prev) {
@@ -761,7 +830,9 @@ function Show-DevGuiOnce {
                 $state.DockerOn = [bool]$res.__docker
                 $dockerLbl.Text = if ($state.DockerOn) { [string][char]0x25CF + ' Docker actief' } else { [string][char]0x25CB + ' Docker uit' }
                 $dockerLbl.ForeColor = $script:Pal[$(if ($state.DockerOn) { 'success-ink' } else { 'text-muted' })]
-                $script:Tips.SetToolTip($dockerLbl, $res.__dockerTip)
+                $script:Tips.SetToolTip($dockerLbl, "$($res.__dockerTip)`nKlik voor het overzicht")
+                & $renderGroups
+                Update-DevTrayText (@($projects | Where-Object { $state.Status[$_.Key].Running }).Count)
                 $vmLbl.Text = if ($res.__vm) { 'WSL-VM ' + (& $fmtGB $res.__vm) } else { '' }
             } catch { }
             $state.Job.Dispose(); $state.Job = $null; $state.Handle = $null
@@ -859,7 +930,19 @@ function Show-DevGuiOnce {
 
     # ---------------- keys, persistence ----------------
     $form.Add_KeyDown({
-        if ($_.KeyCode -eq 'Escape') { $form.Close(); return }
+        $e = $_
+        if ($search.Focused) {
+            # Esc clears the search, a second Esc closes it; Enter starts/stops the first match.
+            if ($e.KeyCode -eq 'Escape') { if ($search.Text) { $search.Text = '' } else { & $closeSearch }; $e.SuppressKeyPress = $true }
+            elseif ($e.KeyCode -eq 'Enter') {
+                $first = $projects | Where-Object { $state.Cards[$_.Key].Panel.Tag.Match } | Select-Object -First 1
+                if ($first) { & $toggleAction $first.Key }
+                $e.SuppressKeyPress = $true
+            }
+            return
+        }
+        if ($e.KeyCode -eq 'Escape') { if ($search.Parent.Visible) { & $closeSearch } else { & $hideWindow }; return }
+        if (($e.KeyCode -eq 'K' -and $e.Control) -or $e.KeyCode -in 'OemQuestion', 'Divide') { & $openSearch; $e.SuppressKeyPress = $true; return }
         $n = [int]$_.KeyCode - [int][Windows.Forms.Keys]::D1
         if ($n -lt 0 -or $n -gt 8) { $n = [int]$_.KeyCode - [int][Windows.Forms.Keys]::NumPad1 }
         if ($n -ge 0 -and $n -le 8 -and $n -lt $projects.Count) { & $toggleAction $projects[$n].Key }
@@ -873,20 +956,43 @@ function Show-DevGuiOnce {
     & $relayout
 
     $form.Add_Shown({
-        $pref = 2  # DWMWCP_ROUND: rounded window corners on Windows 11
-        [void][DevWin]::DwmSetWindowAttribute($form.Handle, 33, [ref]$pref, 4)
         foreach ($p in $projects) { & $render $p.Key }
         if ($script:ReopenPicker) { $script:ReopenPicker = $false; & $openPicker }
     })
-    $form.Add_FormClosing({
+
+    # ---------------- tray: hide, show, quit ----------------
+    $saveSettings = {
         @{ X = $form.Left; Y = $form.Top; Expanded = @($state.Expanded.Keys | Where-Object { $state.Expanded[$_] })
-           Theme = $script:Cfg.Theme; TextSize = $script:Cfg.TextSize } | ConvertTo-Json | Set-Content $settingsFile -Encoding utf8
+           Theme = $script:Cfg.Theme; TextSize = $script:Cfg.TextSize; Autostart = $script:Cfg.Autostart } | ConvertTo-Json | Set-Content $settingsFile -Encoding utf8
+    }
+    $hideWindow = { & $saveSettings; $form.Hide() }
+    $showWindow = {
+        param([string]$LogKey)
+        if (-not $form.Visible) { $form.Show() }
+        if ($form.WindowState -eq 'Minimized') { $form.WindowState = 'Normal' }
+        $form.Activate()
+        if ($LogKey -and $state.Cards[$LogKey] -and -not $state.Expanded[$LogKey]) { & $toggleLog $LogKey }
+    }
+    # Used by the tray menu (devtray.ps1); the tray icon itself outlives this window.
+    $script:Gui = @{ Projects = $projects; State = $state; Show = $showWindow; Toggle = $toggleAction; Group = $groupAction; GroupUp = $groupUp
+                     Quit = { $state.Quit = $true; $form.Close() }
+                     Autostart = { $on = -not (Test-Path (Get-DevStartupLink)); Set-DevAutostart $on; $script:Cfg.Autostart = $on; & $saveSettings } }
+    $form.Add_FormClosing({
+        # X, Alt+F4: hide to the tray. Quitting, a rebuild or Windows shutting down really closes.
+        if (-not $state.Quit -and -not $state.Rebuild -and $_.CloseReason -eq 'UserClosing') { $_.Cancel = $true; & $hideWindow; return }
+        & $saveSettings
         $statusTimer.Stop(); $logTimer.Stop()
         if ($state.Rebuild -eq 'picker') { $script:ReopenPicker = $true }
     })
+    $ctx = [Windows.Forms.ApplicationContext]::new()
+    $form.Add_FormClosed({ $ctx.ExitThread() })
 
     $statusTimer.Start(); $logTimer.Start()
-    [void]$form.ShowDialog()
+    # Create the window handle even when starting hidden: the launcher finds the window by its title to show it.
+    $pref = 2  # DWMWCP_ROUND: rounded window corners on Windows 11
+    [void][DevWin]::DwmSetWindowAttribute($form.Handle, 33, [ref]$pref, 4)
+    if (-not $Hidden) { $form.Show() }
+    [Windows.Forms.Application]::Run($ctx)
     $form.Dispose()
     return $state.Rebuild
 }
