@@ -80,6 +80,12 @@ function Show-DevCli {
 switch ($Arg1) {
     ''       { Show-DevCli }
     'gui'    { Show-DevGui -Tray:($Arg2 -eq 'tray') }
-    'status' { $d = Get-DevDockerSnapshot; foreach ($p in Get-DevProjects) { $s = Get-DevStatus $p $d; '{0,-16} {1,-8} {2}' -f $p.Key, $s.State, $s.Detail } }
+    'status' {
+        $d = Get-DevDockerSnapshot; $all = @{}
+        foreach ($p in Get-DevProjects) { $all[$p.Key] = Get-DevStatus $p $d }
+        Add-DevHealth (Get-DevProjects) $all
+        foreach ($p in Get-DevProjects) { $s = $all[$p.Key]; '{0,-16} {1,-8} {2}' -f $p.Key, $s.State, $s.Detail }
+    }
+    { $_ -like 'group:*' } { Invoke-DevGroup $Arg1.Substring(6) $Arg2 }
     default  { Invoke-DevAction -Key $Arg1 -Action $(if ($Arg2) { $Arg2 } else { 'status' }) }
 }

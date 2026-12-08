@@ -274,15 +274,8 @@ function Get-DevStatus($P, $Docker = $null) {
     $state = if (-not $anyUp) { 'down' }
              elseif ($portsAll -and ($dockerOk -ne $false) -and ($P.Ports.Count -or $dockerOk)) { 'up' }
              else { 'partial' }
-    # Health check: ports are open, but does the app answer? 5xx or no answer within 3 s marks it partial.
-    $http = $null
-    if ($state -eq 'up' -and $P.Url -match '^https?://') {
-        $http = Get-DevHttpStatus $P.Url
-        $parts += $(if ($http) { "HTTP $http" } else { 'HTTP geen antwoord' })
-        if ($http -eq 0 -or $http -ge 500) { $state = 'partial' }
-    }
     # Running: something of ours is up (own process tree or the project's containers).
-    @{ State = $state; Running = ($procs.Count -gt 0 -or [bool]$dockerOk); Procs = $procs; Detail = ($parts -join ', '); Http = $http }
+    @{ State = $state; Running = ($procs.Count -gt 0 -or [bool]$dockerOk); Procs = $procs; Detail = ($parts -join ', '); Http = $null }
 }
 
 # ---------- actions ----------
@@ -550,16 +543,28 @@ function Invoke-DevGroup([string]$Key, [ValidateSet('start', 'stop')][string]$Ac
     }
 }
 
-# HTTP status of a local URL: the code, or 0 when there is no answer within 3 s. Local certificates are accepted.
-function Get-DevHttpStatus([string]$Url) {
+# Health check for projects that are up and have a URL: all GETs in parallel, 3 s in total.
+# 5xx or no answer turns the status partial; Http holds the code (0 = no answer). Local certificates are accepted.
+function Add-DevHealth($Projects, [hashtable]$Statuses) {
+    $todo = @($Projects | Where-Object { $Statuses[$_.Key].State -eq 'up' -and $_.Url -match '^https?://' })
+    if (-not $todo.Count) { return }
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
     $handler.ServerCertificateCustomValidationCallback = [Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
     $client = [Net.Http.HttpClient]::new($handler); $client.Timeout = [TimeSpan]::FromSeconds(3)
-    try { [int]$client.GetAsync($Url, [Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult().StatusCode }
-    catch { 0 }
-    finally { $client.Dispose() }
+    try {
+        $tasks = @{}; foreach ($p in $todo) { $tasks[$p.Key] = $client.GetAsync($p.Url, [Net.Http.HttpCompletionOption]::ResponseHeadersRead) }
+        try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($tasks.Values), 3500) } catch { }   # faulted tasks: no answer
+        foreach ($p in $todo) {
+            $t = $tasks[$p.Key]; $s = $Statuses[$p.Key]
+            $s.Http = if ($t.Status -eq 'RanToCompletion') { [int]$t.Result.StatusCode } else { 0 }
+            $s.Detail = (@($s.Detail, $(if ($s.Http) { "HTTP $($s.Http)" } else { 'HTTP geen antwoord' })) | Where-Object { $_ }) -join ', '
+            if ($s.Http -eq 0 -or $s.Http -ge 500) { $s.State = 'partial' }
+        }
+    } finally { $client.Dispose() }
 }
+
+function Remove-DevAnsi([string]$Text) { $Text -replace "\x1b\[[0-9;?]*[A-Za-z]", '' }
 
 # Last lines of a project log (shared read, ANSI codes stripped).
 function Get-DevLogTail([string]$Key, [int]$Count = 20) {
@@ -571,7 +576,7 @@ function Get-DevLogTail([string]$Key, [int]$Count = 20) {
             $len = [Math]::Min($fs.Length, 16KB); [void]$fs.Seek(-$len, 'End')
             $buf = [byte[]]::new($len); [void]$fs.Read($buf, 0, $len)
         } finally { $fs.Dispose() }
-        @(([Text.Encoding]::UTF8.GetString($buf) -replace "\x1b\[[0-9;?]*[A-Za-z]", '') -split "\r?\n" | Where-Object { $_.Trim() } | Select-Object -Last $Count)
+        @((Remove-DevAnsi ([Text.Encoding]::UTF8.GetString($buf))) -split "\r?\n" | Where-Object { $_.Trim() } | Select-Object -Last $Count)
     } catch { @() }
 }
 
@@ -607,7 +612,6 @@ function Set-DevAutostart([bool]$On) {
 }
 
 function Invoke-DevAction([string]$Key, [string]$Action) {
-    if ($Key -like 'group:*') { return Invoke-DevGroup $Key.Substring(6) $Action }
     $p = Get-DevProject $Key
     switch ($Action) {
         'start'  { Start-DevProject $p }

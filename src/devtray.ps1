@@ -23,11 +23,12 @@ function Initialize-DevTray {
     $menu = [Windows.Forms.ContextMenuStrip]@{ ShowImageMargin = $false }
     $script:Tray = [Windows.Forms.NotifyIcon]@{ Icon = (New-DevTrayIcon); Text = 'Devmenu'; Visible = $true; ContextMenuStrip = $menu }
     $script:Tray.Tag = @{ LastKey = $null }
-    $script:Tray.Add_MouseClick({ if ($_.Button -eq 'Left') { & $script:Gui.Show } })
-    $script:Tray.Add_BalloonTipClicked({ & $script:Gui.Show $script:Tray.Tag.LastKey })
+    $script:Tray.Add_MouseClick({ if ($_.Button -eq 'Left' -and $script:Gui) { & $script:Gui.Show } })
+    $script:Tray.Add_BalloonTipClicked({ if ($script:Gui) { & $script:Gui.Show $script:Tray.Tag.LastKey } })
     # The menu is rebuilt on every open, so it always shows the current status and groups.
     $menu.Add_Opening({
         $m = $this; $m.Items.Clear(); $gui = $script:Gui
+        if (-not $gui) { $_.Cancel = $true; return }
         $item = { param($text, $tag, [scriptblock]$do, [bool]$checked = $false)
             $it = [Windows.Forms.ToolStripMenuItem]::new($text); $it.Tag = @{ Arg = $tag; Do = $do }; $it.Checked = $checked
             $it.Add_Click({ & $this.Tag.Do $this.Tag.Arg }); [void]$m.Items.Add($it); $it }
@@ -82,7 +83,8 @@ function Get-DevLogHint([string]$Key) {
 }
 
 # Compares the new status with the previous one: crash (stopped without a stop from us) and a start that
-# still is not up after 60 s. $State.StartedAt holds the start clicks; $State.Pending marks user stops.
+# still is not up after 60 s. $State.StartedAt holds the start clicks (Pending is cleared as soon as the
+# project runs, but the hang check must also cover "runs but never comes up"); $State.Pending marks user stops.
 function Update-DevAlerts($State, $P, $Old, $New) {
     $k = $P.Key
     $userStop = $State.Pending[$k] -and $State.Pending[$k].WasRunning

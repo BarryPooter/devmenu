@@ -35,13 +35,8 @@ function Show-DevProjectEditor($owner, [hashtable]$running = @{}) {
     $ed.Groups = [Collections.ArrayList]@(foreach ($g in @(Get-DevGroups)) {
         @{ Key = $g.Key; Label = $g.Label; Members = @(foreach ($m in $g.Members) { $ed.List | Where-Object { $_.Orig -eq $m } }) } })
 
-    $dlg = [Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'CenterParent'; ShowInTaskbar = $false; KeyPreview = $true
-                                  Width = (& $sz 1050); Height = (& $sz 690); Font = (Get-KmFont 9) }
-    Set-DoubleBuffer $dlg
-    Register-KmColor $dlg 'BackColor' 'surface'
-    $dlg.Add_Shown({ $pref = 2; [void][DevWin]::DwmSetWindowAttribute($dlg.Handle, 33, [ref]$pref, 4) })
-    $dlg.Add_Paint({ $pen = [Drawing.Pen]::new($script:Pal['border']); $_.Graphics.DrawRectangle($pen, 0, 0, $dlg.Width - 1, $dlg.Height - 1); $pen.Dispose() })
-    $dlg.Add_MouseDown({ if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($dlg.Handle, 0xA1, 2, 0) } })
+    $dlg = New-KmDialog (& $sz 1050) (& $sz 690) -NoEsc
+    Register-KmColor $dlg 'BackColor' 'surface'   # text boxes and labels take the form colour as their background
     $cancel = {
         if ($ed.Dirty -and [Windows.Forms.MessageBox]::Show($dlg, 'Je wijzigingen zijn nog niet opgeslagen. Toch sluiten?', 'Projecten bewerken', 'YesNo', 'Question') -ne 'Yes') { return }
         $dlg.Close()
@@ -222,7 +217,7 @@ function Show-DevProjectEditor($owner, [hashtable]$running = @{}) {
         $proj = $rows[$i]
         if ($_.X -lt 34 * $script:Zoom) {
             # Tick: append to the start order; untick: drop from it.
-            $grp.Members = if ($proj -in $grp.Members) { @($grp.Members | Where-Object { -not [object]::ReferenceEquals($_, $proj) }) } else { @($grp.Members) + $proj }
+            $grp.Members = if ($proj -in $grp.Members) { @($grp.Members | Where-Object { $_ -ne $proj }) } else { @($grp.Members) + $proj }   # hashtables compare by reference
             $ed.Dirty = $true
             $i = [array]::IndexOf(@(& $memberRows), $proj)
         }

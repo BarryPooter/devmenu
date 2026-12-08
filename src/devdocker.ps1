@@ -26,13 +26,8 @@ function Format-DevDockerText($Overview) {
 function Show-DevDockerOverview($owner) {
     $sz = { param($n) [int]($n * $script:Zoom) }
     $dv = @{ Data = $null; Job = $null; Handle = $null }
-    $dlg = [Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'CenterParent'; ShowInTaskbar = $false; KeyPreview = $true
-                                  Width = (& $sz 1000); Height = (& $sz 600); Font = (Get-KmFont 9) }
-    Set-DoubleBuffer $dlg
+    $dlg = New-KmDialog (& $sz 1000) (& $sz 600)
     Register-KmColor $dlg 'BackColor' 'surface'
-    $dlg.Add_Paint({ $pen = [Drawing.Pen]::new($script:Pal['border']); $_.Graphics.DrawRectangle($pen, 0, 0, $dlg.Width - 1, $dlg.Height - 1); $pen.Dispose() })
-    $dlg.Add_MouseDown({ if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($dlg.Handle, 0xA1, 2, 0) } })
-    $dlg.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $dlg.Close() } })
 
     $pad = & $sz 24
     $dlg.Controls.Add((New-KmLabel 'Docker-overzicht' $pad (& $sz 18) 13 'text' 'Bold'))
@@ -76,7 +71,7 @@ function Show-DevDockerOverview($owner) {
         $dv.Job.Dispose(); $dv.Job = $null; $dv.Handle = $null
         $prune.Enabled = [bool]($dv.Data | Where-Object Up)
     })
-    $dlg.Add_Shown({ $pref = 2; [void][DevWin]::DwmSetWindowAttribute($dlg.Handle, 33, [ref]$pref, 4); & $load })
+    $dlg.Add_Shown({ & $load })
     [void]$dlg.ShowDialog($owner)
     $timer.Stop(); $timer.Dispose(); if ($dv.Job) { $dv.Job.Dispose() }
     $dlg.Dispose()

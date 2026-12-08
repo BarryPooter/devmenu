@@ -223,6 +223,20 @@ function New-KmButton([string]$text, [string]$icon, [string]$variant, [scriptblo
     $p
 }
 
+# Borderless themed dialog: surface fill with a border, drag anywhere, rounded corners, Esc closes (unless -NoEsc).
+function New-KmDialog([int]$w, [int]$h, [switch]$NoEsc) {
+    $dlg = [Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'CenterParent'; ShowInTaskbar = $false; KeyPreview = $true; Width = $w; Height = $h; Font = (Get-KmFont 9) }
+    Set-DoubleBuffer $dlg
+    $dlg.Add_Shown({ $pref = 2; [void][DevWin]::DwmSetWindowAttribute($this.Handle, 33, [ref]$pref, 4) })
+    if (-not $NoEsc) { $dlg.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } }) }
+    $dlg.Add_Paint({
+        $P = $script:Pal; $g = $_.Graphics; $g.Clear($P['surface'])
+        $pen = [Drawing.Pen]::new($P['border']); $g.DrawRectangle($pen, 0, 0, $this.Width - 1, $this.Height - 1); $pen.Dispose()
+    })
+    $dlg.Add_MouseDown({ if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($this.Handle, 0xA1, 2, 0) } })
+    $dlg
+}
+
 # Pill-shaped segment control. $options = @(@(value, label), ...); $get returns the active value.
 function New-KmSegment([int]$x, [int]$y, [int]$w, [int]$h, $options, [scriptblock]$get, [scriptblock]$set) {
     $seg = [Windows.Forms.Panel]@{ Location = [Drawing.Point]::new($x, $y); Size = [Drawing.Size]::new($w, $h); BackColor = [Drawing.Color]::Transparent; Cursor = 'Hand' }
@@ -260,17 +274,7 @@ function Show-KmThemePicker($owner, [scriptblock]$onTheme, [scriptblock]$onSize)
     $cols = 3; $cw = [int](236 * $z); $ch = [int](140 * $z); $gap = [int](12 * $z); $pad = [int](24 * $z)
     $rows = [Math]::Ceiling($script:Themes.Count / $cols)
     $top = [int](128 * $z)
-    $dlg = [Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'CenterParent'; ShowInTaskbar = $false; KeyPreview = $true
-                                  Width = $pad * 2 + $cols * $cw + ($cols - 1) * $gap; Height = $top + $rows * ($ch + $gap) + $pad }
-    Set-DoubleBuffer $dlg
-    $dlg.Add_Shown({ $pref = 2; [void][DevWin]::DwmSetWindowAttribute($dlg.Handle, 33, [ref]$pref, 4) })
-    $dlg.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $dlg.Close() } })
-    $dlg.Add_Paint({
-        $P = $script:Pal; $g = $_.Graphics
-        $g.Clear($P['surface'])
-        $pen = [Drawing.Pen]::new($P['border']); $g.DrawRectangle($pen, 0, 0, $dlg.Width - 1, $dlg.Height - 1); $pen.Dispose()
-    })
-    $dlg.Add_MouseDown({ if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($dlg.Handle, 0xA1, 2, 0) } })
+    $dlg = New-KmDialog ($pad * 2 + $cols * $cw + ($cols - 1) * $gap) ($top + $rows * ($ch + $gap) + $pad)
 
     $build = {
         $dlg.SuspendLayout(); $dlg.Controls.Clear()
@@ -371,6 +375,7 @@ function Show-DevGuiOnce([switch]$Hidden) {
                      TextSize = $(if ($saved.TextSize -in 'klein', 'normaal', 'groot') { $saved.TextSize } else { 'normaal' })
                      Autostart = $saved.Autostart }
     # Start with Windows by default (exe only); the tray menu turns it off and that choice is kept.
+    # The setting wins over the shortcut: it is rewritten on every start so it follows a moved exe.
     if ($env:DEVMENU_EXE -and $script:Cfg.Autostart -ne $false) { Set-DevAutostart $true; $script:Cfg.Autostart = $true }
     $script:Zoom = @{ klein = 0.9; normaal = 1.0; groot = 1.125 }[$script:Cfg.TextSize]
     $families = [Drawing.Text.InstalledFontCollection]::new().Families.Name
@@ -465,7 +470,8 @@ function Show-DevGuiOnce([switch]$Hidden) {
     $groupBtns = @{}
     foreach ($g in $groups) {
         $b = New-KmButton $g.Label ([string][char]0xE768) 'secondary' { & $groupAction $args[0].Tag.Group }
-        $b.Tag.Group = $g; $b.Margin = [Windows.Forms.Padding]::new(0, 0, (& $sz 8), 0)
+        $b.Tag.Group = $g; $b.Tag.Up = $null; $b.Margin = [Windows.Forms.Padding]::new(0, 0, (& $sz 8), 0)
+        $b.Tag.Names = ($g.Members | ForEach-Object { $pr = $projects | Where-Object Key -eq $_; if ($pr) { $pr.Label } else { $_ } }) -join ', '
         $groupRow.Controls.Add($b); $groupBtns[$g.Key] = $b
     }
 
@@ -528,9 +534,9 @@ function Show-DevGuiOnce([switch]$Hidden) {
     $renderGroups = {
         foreach ($g in $groups) {
             $b = $groupBtns[$g.Key]; $up = & $groupUp $g
-            $b.Tag.Icon = [string][char]$(if ($up) { 0xE71A } else { 0xE768 })
-            $names = ($g.Members | ForEach-Object { $pr = Get-DevProject $_; if ($pr) { $pr.Label } else { $_ } }) -join ', '
-            $script:Tips.SetToolTip($b, $(if ($up) { "Groep stoppen (omgekeerde volgorde): $names" } else { "Groep starten op volgorde: $names" }))
+            if ($up -eq $b.Tag.Up) { continue }
+            $b.Tag.Up = $up; $b.Tag.Icon = [string][char]$(if ($up) { 0xE71A } else { 0xE768 })
+            $script:Tips.SetToolTip($b, $(if ($up) { "Groep stoppen (omgekeerde volgorde): $($b.Tag.Names)" } else { "Groep starten op volgorde: $($b.Tag.Names)" }))
             $b.Invalidate()
         }
     }
@@ -865,6 +871,7 @@ function Show-DevGuiOnce([switch]$Hidden) {
                     }
                     $s.Remove('Procs'); $r[$p.Key] = $s
                 }
+                Add-DevHealth (Get-DevProjects) $r
                 $r.__docker = $d.WinDocker -or $d.WslNames.Count -gt 0
                 $r.__dockerTip = "Docker Desktop: $(if ($d.WinDocker) { 'aan' } else { 'uit' })`nWSL: $($d.WslNames.Count) container(s)"
                 $r.__vm = (Get-Process -Name vmmemWSL, vmmem -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum
@@ -921,7 +928,7 @@ function Show-DevGuiOnce([switch]$Hidden) {
                         $buf = [byte[]]::new($fs.Length - $state.Offsets[$key])
                         $read = $fs.Read($buf, 0, $buf.Length)
                         $state.Offsets[$key] += $read
-                        $box.AppendText(([Text.Encoding]::UTF8.GetString($buf, 0, $read) -replace "\x1b\[[0-9;?]*[A-Za-z]", '' -replace "(?<!\r)\n", "`r`n"))
+                        $box.AppendText(((Remove-DevAnsi ([Text.Encoding]::UTF8.GetString($buf, 0, $read))) -replace "(?<!\r)\n", "`r`n"))
                     }
                 } finally { $fs.Dispose() }
             } catch { }
@@ -985,7 +992,7 @@ function Show-DevGuiOnce([switch]$Hidden) {
         if ($state.Rebuild -eq 'picker') { $script:ReopenPicker = $true }
     })
     $ctx = [Windows.Forms.ApplicationContext]::new()
-    $form.Add_FormClosed({ $ctx.ExitThread() })
+    $form.Add_FormClosed({ $script:Gui = $null; $ctx.ExitThread() })   # no tray actions on a disposed window during a rebuild
 
     $statusTimer.Start(); $logTimer.Start()
     # Create the window handle even when starting hidden: the launcher finds the window by its title to show it.
