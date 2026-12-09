@@ -437,7 +437,7 @@ public struct PT { public int X; public int Y; }
                                    Font = (Get-KmFont 9 -Control); KeyPreview = $true; ShowInTaskbar = $true; AutoScaleMode = 'None' }
     Set-DoubleBuffer $form
     Register-KmColor $form 'BackColor' 'bg'
-    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false; Quit = $false; StartedAt = @{}; Tab = ''; TabGroup = $null; DpiMoved = $false; Moving = $false
+    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; MemHist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false; Quit = $false; StartedAt = @{}; Tab = ''; TabGroup = $null; DpiMoved = $false; Moving = $false
                 Work = @{}; WorkJob = $null; WorkHandle = $null; WorkAt = [datetime]::MinValue; TicketsAt = [datetime]::MinValue }
     $editors = Get-DevEditors
     $drag = { if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($form.Handle, 0xA1, 2, 0) } }
@@ -712,13 +712,16 @@ public struct PT { public int X; public int Y; }
         $stats = [KmLabel]@{ Location = [Drawing.Point]::new($r - (& $sz 440), (& $sz 33)); Size = [Drawing.Size]::new((& $sz 146), (& $sz 18)); TextAlign = 'MiddleRight'
                                          Font = (Get-KmFont 8 -Control); BackColor = [Drawing.Color]::Transparent; Visible = $false }
         Register-KmColor $stats 'ForeColor' 'text-muted'
+        $script:Tips.SetToolTip($spark, 'CPU (eerste kleur) en geheugen (tweede kleur) van de laatste 30 metingen, elk op een eigen schaal. De cijfers staan eronder.')
         $spark.Add_Paint({
             $P = $script:Pal; $h = $state.Hist[$this.Tag]; $g = $_.Graphics; $g.SmoothingMode = 'AntiAlias'
             $lp = [Drawing.Pen]::new($P['border']); $g.DrawLine($lp, 0, $this.Height - 1, $this.Width, $this.Height - 1); $lp.Dispose()
-            if ($h -and $h.Count -gt 1) {
-                $max = [Math]::Max(5.0, [double]($h | Measure-Object -Maximum).Maximum); $step = $this.Width / 29
-                $pts = for ($j = 0; $j -lt $h.Count; $j++) { [Drawing.PointF]::new($this.Width - ($h.Count - 1 - $j) * $step, ($this.Height - 2) - ($h[$j] / $max) * ($this.Height - 3)) }
-                $pen = [Drawing.Pen]::new($P.Chart[0], 1.5); $g.DrawLines($pen, [Drawing.PointF[]]$pts); $pen.Dispose()
+            # RAM (second chart colour) under CPU (first), each scaled to its own maximum.
+            foreach ($line in @(@($state.MemHist[$this.Tag], 100MB, 1), @($h, 5.0, 0))) {
+                $v = $line[0]; if (-not $v -or $v.Count -lt 2) { continue }
+                $max = [Math]::Max($line[1], [double]($v | Measure-Object -Maximum).Maximum * 1.15); $step = $this.Width / 29
+                $pts = for ($j = 0; $j -lt $v.Count; $j++) { [Drawing.PointF]::new($this.Width - ($v.Count - 1 - $j) * $step, ($this.Height - 2) - ($v[$j] / $max) * ($this.Height - 3)) }
+                $pen = [Drawing.Pen]::new($P.Chart[$line[2]], 1.5); $g.DrawLines($pen, [Drawing.PointF[]]$pts); $pen.Dispose()
             }
         })
 
@@ -773,7 +776,7 @@ public struct PT { public int X; public int Y; }
         $panel.Controls.AddRange(@($nameL, $subL, $expand, $badge, $dot, $action, $open, $private, $spark, $stats, $gitL, $tickets, $logBox))
         $body.Controls.Add($panel)
         $state.Cards[$key] = @{ Panel = $panel; Dot = $dot; Action = $action; Open = $open; Private = $private; Spark = $spark; Stats = $stats; LogBox = $logBox; Expand = $expand; Name = $nameL; Git = $gitL; Tickets = $tickets }
-        $state.Hist[$key] = [Collections.Generic.List[double]]::new()
+        $state.Hist[$key] = [Collections.Generic.List[double]]::new(); $state.MemHist[$key] = [Collections.Generic.List[double]]::new()
         $i++
     }
     $form.Controls.Add($body); $form.Controls.Add($footer); $form.Controls.Add($tabBar); $form.Controls.Add($header)
@@ -896,6 +899,7 @@ public struct PT { public int X; public int Y; }
 
     # ---------------- status polling (background runspace) ----------------
     $libPath = Join-Path $PSScriptRoot 'devlib.ps1'
+    $push = { param($list, [double]$value) $list.Add($value); if ($list.Count -gt 30) { $list.RemoveAt(0) } }   # 30 samples per card graph
     $statusTimer = [Windows.Forms.Timer]@{ Interval = 300 }
     $statusTimer.Add_Tick({
         if ($state.Handle -and $state.Handle.IsCompleted) {
@@ -908,12 +912,11 @@ public struct PT { public int X; public int Y; }
                     $state.Status[$p.Key] = $s
                     if ($null -ne $s.Cpu) {
                         $prev = $state.Prev[$p.Key]
-                        if ($prev) {
-                            $pct = [Math]::Max(0, ($s.Cpu - $prev.Cpu) / (($now - $prev.At).TotalSeconds * [Environment]::ProcessorCount) * 100)
-                            $h = $state.Hist[$p.Key]; $h.Add($pct); if ($h.Count -gt 30) { $h.RemoveAt(0) }
-                        }
+                        # Containers report a current share right away; process trees need two samples.
+                        $pct = if ($prev) { [Math]::Max(0, ($s.Cpu - $prev.Cpu) / (($now - $prev.At).TotalSeconds * [Environment]::ProcessorCount) * 100) + [double]$s.CpuPct } else { $s.CpuPct }
+                        if ($null -ne $pct) { & $push $state.Hist[$p.Key] $pct; & $push $state.MemHist[$p.Key] ([double]$s.Mem) }
                         $state.Prev[$p.Key] = @{ Cpu = $s.Cpu; At = $now }
-                    } else { $state.Prev.Remove($p.Key); $state.Hist[$p.Key].Clear() }
+                    } else { $state.Prev.Remove($p.Key); $state.Hist[$p.Key].Clear(); $state.MemHist[$p.Key].Clear() }
                     & $render $p.Key
                 }
                 $state.DockerOn = [bool]$res.__docker
@@ -932,7 +935,8 @@ public struct PT { public int X; public int Y; }
                 param($lib)
                 . $lib
                 $d = Get-DevDockerSnapshot
-                $r = @{}; $all = $null
+                $ds = Start-DevDockerStats (Get-DevProjects) $d
+                $r = @{}; $all = $null; $wsl = @()
                 foreach ($p in Get-DevProjects) {
                     $s = Get-DevStatus $p $d
                     if ($p.Host -eq 'win' -and $s.Procs.Count) {
@@ -951,9 +955,12 @@ public struct PT { public int X; public int Y; }
                             foreach ($k in @($kids[$id])) { if ($k) { $queue.Enqueue([string]$k.ProcessId) } }
                         }
                         $s.Cpu = $cpu; $s.Mem = $mem
-                    }
+                    } elseif ($p.Host -eq 'wsl' -and $s.Running) { $wsl += $p }
                     $s.Remove('Procs'); $r[$p.Key] = $s
                 }
+                # WSL: own process groups plus DDEV containers.
+                $ws = Get-DevWslStats $wsl $ds
+                foreach ($k in $ws.Keys) { $r[$k].Cpu = $ws[$k].Cpu; $r[$k].CpuPct = $ws[$k].CpuPct; $r[$k].Mem = $ws[$k].Mem }
                 Add-DevHealth (Get-DevProjects) $r
                 $r.__docker = $d.WinDocker -or $d.WslNames.Count -gt 0
                 $r.__dockerTip = "Docker Desktop: $(if ($d.WinDocker) { 'aan' } else { 'uit' })`nWSL: $($d.WslNames.Count) container(s)"

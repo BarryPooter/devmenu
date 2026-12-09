@@ -246,6 +246,63 @@ function Get-DevDockerSnapshot {
     $snap
 }
 
+# DDEV project name from Docker = 'ddev:<name>'; $null for other projects. Its containers are named ddev-<name>-<service>.
+function Get-DevDdevName($P) { if ($P.Docker -like 'ddev:*') { $P.Docker.Substring(5) } }
+
+# ---------- CPU and memory of WSL projects ----------
+
+# docker stats takes ~2 s, so it runs as a separate process while the status checks go on.
+# Returns $null when no DDEV project has its web container up.
+function Start-DevDockerStats($Projects, $Docker) {
+    # All containers of the DDEV projects whose web container is up (web, db, redis, ...).
+    $names = foreach ($p in $Projects) {
+        $n = Get-DevDdevName $p
+        if ($n -and $Docker.WslNames -contains "ddev-$n-web") { $Docker.WslNames | Where-Object { $_.StartsWith("ddev-$n-") } }
+    }
+    if (-not $names) { return $null }
+    $psi = [Diagnostics.ProcessStartInfo]::new('wsl.exe')
+    foreach ($a in @('-d', $script:Distro, '-e', 'docker', 'stats', '--no-stream', '--format', '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}') + @($names)) { $psi.ArgumentList.Add($a) }
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $proc = [Diagnostics.Process]::Start($psi)
+    @{ Proc = $proc; Out = $proc.StandardOutput.ReadToEndAsync() }
+}
+
+function ConvertFrom-DevSize([string]$Text) {
+    if ($Text -notmatch '^\s*([\d.]+)\s*([KMG]?i?B)') { return 0L }
+    $mul = @{ B = 1; KB = 1e3; MB = 1e6; GB = 1e9; KIB = 1KB; MIB = 1MB; GIB = 1GB }[$Matches[2].ToUpper()]
+    [long]([double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * $mul)
+}
+
+# Per running WSL project: Cpu = CPU seconds of its own process groups (cumulative, like the Windows tree),
+# CpuPct = current CPU of its DDEV containers as a share of the whole machine, Mem = bytes of both.
+function Get-DevWslStats($Projects, $DockerStats = $null) {
+    $res = @{}
+    if (-not $Projects.Count) { return $res }
+    $groups = @{}
+    foreach ($line in (& wsl.exe -d $script:Distro -e ps -eo 'pgid=,times=,rss=' 2>$null)) {
+        $f = -split $line; if ($f.Count -lt 3) { continue }
+        $g = $groups[$f[0]]; if (-not $g) { $g = $groups[$f[0]] = @{ Cpu = 0.0; Mem = 0L } }
+        $g.Cpu += [double]$f[1]; $g.Mem += [long]$f[2] * 1KB
+    }
+    $containers = @{}
+    if ($DockerStats -and $DockerStats.Proc.WaitForExit(8000)) {
+        foreach ($line in ($DockerStats.Out.Result -split "`n")) {
+            $f = $line.Trim() -split '\|'; if ($f.Count -lt 3) { continue }
+            $containers[$f[0]] = @{ Pct = [double]::Parse($f[1].TrimEnd('%'), [Globalization.CultureInfo]::InvariantCulture) / [Environment]::ProcessorCount; Mem = ConvertFrom-DevSize $f[2] }
+        }
+    } elseif ($DockerStats) { try { $DockerStats.Proc.Kill() } catch { } }
+    foreach ($p in $Projects) {
+        $s = @{ Cpu = 0.0; CpuPct = $null; Mem = 0L }
+        foreach ($id in Get-WslPgids $p.Key) { $g = $groups["$id"]; if ($g) { $s.Cpu += $g.Cpu; $s.Mem += $g.Mem } }
+        if ($n = Get-DevDdevName $p) {
+            $prefix = "ddev-$n-"
+            foreach ($n in $containers.Keys) { if ($n.StartsWith($prefix)) { $s.CpuPct += $containers[$n].Pct; $s.Mem += $containers[$n].Mem } }
+        }
+        $res[$p.Key] = $s
+    }
+    $res
+}
+
 # Returns @{ State = up|partial|down; Detail = text }
 function Get-DevStatus($P, $Docker = $null) {
     $procs = @(Get-DevLiveProcs $P.Key)
@@ -254,9 +311,8 @@ function Get-DevStatus($P, $Docker = $null) {
     if ($P.Docker -eq 'compose') {
         if (-not $Docker) { $Docker = Get-DevDockerSnapshot }
         $dockerOk = [bool]($Docker.WinCompose | Where-Object { $_ -eq $P.Dir })
-    } elseif ($P.Docker -like 'ddev:*') {
+    } elseif ($name = Get-DevDdevName $P) {
         if (-not $Docker) { $Docker = Get-DevDockerSnapshot }
-        $name = $P.Docker.Substring(5)
         $dockerOk = $Docker.WslNames -contains "ddev-$name-web"
     }
     $parts = @()

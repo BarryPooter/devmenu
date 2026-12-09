@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "Running WSL projects (e.g. smurfenland) show no stats today: only Windows process trees are measured. Sum CPU time and RSS of the project's own WSL process groups (ps by pgid) and add CPU/memory of its DDEV containers (docker stats, started in parallel so status polling does not slow down). The card graph gets a second line for RAM next to CPU.",
+  "displayId": "T-016",
+  "id": "T-016",
+  "order": 70,
+  "phase": "next",
+  "status": "complete",
+  "title": "CPU and RAM graph for WSL and DDEV projects",
+  "type": "feature"
+}

@@ -1,0 +1,20 @@
+{
+  "components": [
+    "devlib"
+  ],
+  "discoveredDate": "2026-12-09",
+  "id": "ISS-003",
+  "impact": "Test-DevPort waits up to 250 ms per address family for every closed port, sequentially per project (~0.5 s per stopped project). With 8 projects a status round takes ~4 s plus the 3 s interval, so status dots and the CPU/RAM graph update only every ~7 s. Checking all ports in parallel would cut this to ~0.5 s.",
+  "location": [
+    "src/devlib.ps1"
+  ],
+  "phase": "next",
+  "relatedTickets": [
+    "T-016"
+  ],
+  "resolution": null,
+  "resolvedDate": null,
+  "severity": "low",
+  "status": "open",
+  "title": "Status round takes ~4 s because port checks run one by one"
+}

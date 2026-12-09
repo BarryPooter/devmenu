@@ -7,7 +7,7 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
 - **Popup** met een kaartje per project:
   - een statuslampje: draait, deels/poort bezet of uit. Een draaiend project met een URL krijgt ook een HTTP-check: een 5xx-fout of geen antwoord binnen 3 seconden maakt het lampje "deels";
   - een start/stop-knop en een openknop;
-  - CPU- en geheugengebruik;
+  - CPU- en geheugengebruik met een grafiekje (twee lijnen) van de laatste 30 metingen. Bij Windows-projecten telt de hele procesboom, bij WSL-projecten de eigen processen in WSL plus de DDEV-containers van het project;
   - een live log om uit te klappen;
   - een rechtsklikmenu met links, de projectmap en het logbestand.
 - **Werkfuncties per project** (idee van het devmenu van Maurice):

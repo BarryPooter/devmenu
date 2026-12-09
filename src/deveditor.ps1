@@ -302,7 +302,7 @@ function Show-DevProjectEditor($owner, [hashtable]$running = @{}) {
         $fName.Text = $p.Label; $fKey.Text = $p.Key; $fDir.Text = $p.Dir; $fDesc.Text = $p.Desc; $fStop.Text = $p.Stop; $fUrl.Text = $p.Url
         $fStart.Text = @($p.Start) -join "`r`n"; $fPorts.Text = @($p.Ports) -join ', '
         $fLinks.Text = (@($p.Links.Keys | Sort-Object) | ForEach-Object { "$_ = $($p.Links[$_])" }) -join "`r`n"
-        $fDdev.Text = if ($p.Docker -like 'ddev:*') { $p.Docker.Substring(5) } else { '' }
+        $fDdev.Text = [string](Get-DevDdevName $p)
         # Key, host and folder identify the running processes: lock them while the project runs.
         $locked = [bool]($has -and ($p.Orig -and $running[$p.Orig]))
         foreach ($tb in $fKey, $fDir) { $tb.ReadOnly = $locked; $tb.TabStop = -not $locked; $tb.BackColor = $script:Pal[$(if ($locked) { 'subtle' } else { 'bg' })]; $tb.Parent.Invalidate() }
