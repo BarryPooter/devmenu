@@ -30,6 +30,13 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
 - **Groepen als tabjes**: **Alle** plus een tabje per groep, bijvoorbeeld api + frontend. Een project mag in meerdere groepen.
   - **Groep starten** start de projecten op volgorde: na elk project wacht het devmenu tot de hoofdpoort luistert (maximaal 90 seconden). Stoppen gaat in omgekeerde volgorde.
   - Een project zet je in een groep via het rechtsklikmenu (**Groepen**) of in de editor, onder **Groepen**. Daar maak je ook nieuwe groepen.
+- **Websites**: onder de kaartjes staat een blok met je eigen lijst websites, bijvoorbeeld productie en test.
+  - Per site zie je **Online**, **Waarschuwing** of **Offline**, de HTTP-code en de reactietijd. Een klik op een regel opent de site.
+  - Online is een code onder 400. Een 4xx-code, bijvoorbeeld een testsite achter een wachtwoord, geeft een waarschuwing. Een 5xx-code, geen antwoord binnen 10 seconden of een fout in het certificaat telt als offline.
+  - Elke site heeft een eigen interval (15-3600 seconden). Na een fout controleert het devmenu de site na 15 seconden opnieuw.
+  - Na twee fouten op rij krijg je een melding dat de site offline is, en weer een melding als hij terug is. Ook als het venster verborgen is.
+  - Sites beheer je via het potlood in het blok. Met **Testen** vraag je een URL direct een keer op.
+  - Het devmenu doet alleen een gewone GET, zonder login of cookies.
 - **Zoeken**: met `/` of `Ctrl+K` filter je op naam, key of branch. `Enter` start of stopt de eerste treffer.
 - **Toetsen**: `1`-`9` starten of stoppen een project.
 - **Docker-overzicht**: klik op **Docker actief** in de kop. Je ziet:
@@ -73,6 +80,7 @@ Alles van jou staat in `%LOCALAPPDATA%\devmenu\`:
 | Bestand | Inhoud |
 |---|---|
 | `projects.psd1` | Je projecten. De eerste keer staan er twee voorbeelden en een groep in. Bewerk ze via het potlood. |
+| `sites.psd1` | Je websites (naam, URL, interval). Het bestand ontstaat bij de eerste keer **Opslaan** in het blok Websites. |
 | `ssh-sync.psd1` | AWS-profielen, regio's, de loginnaam per server en welke sleutel bij welk key pair hoort. |
 | `window.json` | Positie van het venster, het thema, de tekstgrootte, het gekozen tabje, of het devmenu met Windows mee start en waar ssh draait (`SshHost`: `win` of `wsl`). |
 | `logs\` | Het log per project. |

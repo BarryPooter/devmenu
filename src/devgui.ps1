@@ -779,6 +779,100 @@ public struct PT { public int X; public int Y; }
         $state.Hist[$key] = [Collections.Generic.List[double]]::new(); $state.MemHist[$key] = [Collections.Generic.List[double]]::new()
         $i++
     }
+
+    # ---------------- websites ----------------
+    # External sites (sites.psd1, devsites.ps1) below the cards. The poll state lives in script scope, so a rebuild keeps it.
+    $reloadSites = {
+        $m = $script:SiteMon
+        try { $m.Sites = @(Get-DevSites); $m.Error = $null } catch { $m.Sites = @(); $m.Error = 'sites.psd1 is ongeldig' }
+        $old = $m.Entries; $m.Entries = @{}
+        foreach ($s in $m.Sites) { $e = $old[$s.Name]; $m.Entries[$s.Name] = if ($e -and $e.Url -eq $s.Url) { $e } else { @{ Url = $s.Url } } }
+    }
+    if (-not $script:SiteMon) { $script:SiteMon = @{ Sites = @(); Entries = @{}; Job = $null; Handle = $null; Error = $null }; & $reloadSites }
+    $siteHeadH = & $sz 46; $siteRowH = & $sz 34
+    $sitesPanel = [Windows.Forms.Panel]@{ Width = $cardW; BackColor = [Drawing.Color]::Transparent; Margin = [Windows.Forms.Padding]::new(0, (& $sz 10), 0, (& $sz 4)) }
+    Set-DoubleBuffer $sitesPanel
+    $sitesPanel.Tag = @{ Match = $true; Rows = @(); Hover = -1 }
+    $sitesPanel.Add_Paint({
+        $P = $script:Pal; $g = $_.Graphics; $z = $script:Zoom; $t = $this.Tag; $m = $script:SiteMon
+        $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
+        $w = $this.Width - 2; $h = $this.Height - $Shadow; $rad = 16 * $z
+        Add-KmShadow $g 1 0 $w $h $rad $(if ($P.Vice) { 'vice' } else { 'sm' })
+        $path = New-RoundPath 1 0 $w $h $rad
+        $br = [Drawing.SolidBrush]::new($(if ($P.Vice) { Get-Alpha $P['surface'] 230 } else { $P['surface'] })); $g.FillPath($br, $path); $br.Dispose()
+        $pen = [Drawing.Pen]::new($P['border']); $g.DrawPath($pen, $path); $pen.Dispose(); $path.Dispose()
+        $tb = [Drawing.SolidBrush]::new($P['text']); $mb = [Drawing.SolidBrush]::new($P['text-muted'])
+        $hf = Get-KmFont 10 'Bold'
+        $g.DrawString('Websites', $hf, $tb, 20 * $z, 13 * $z)
+        $up = @($m.Sites | Where-Object { $m.Entries[$_.Name].State -eq 'up' }).Count
+        $sum = if ($m.Error) { $m.Error } elseif ($m.Sites.Count) { "$up/$($m.Sites.Count) online" } else { '' }
+        $g.DrawString($sum, (Get-KmFont 8), $mb, 26 * $z + [Windows.Forms.TextRenderer]::MeasureText('Websites', $hf).Width, 16 * $z)
+        $sf = [Drawing.StringFormat]::new(); $sf.LineAlignment = 'Center'; $sf.Trimming = 'EllipsisCharacter'; $sf.FormatFlags = 'NoWrap'
+        $rf = [Drawing.StringFormat]::new($sf); $rf.Alignment = 'Far'
+        if (-not $t.Rows.Count) {
+            $msg = if ($m.Sites.Count) { 'Geen website past bij je zoekterm.' } else { 'Nog geen websites. Klik op het potlood om er een toe te voegen.' }
+            $g.DrawString($msg, (Get-KmFont 8.5), $mb, [Drawing.RectangleF]::new(20 * $z, $siteHeadH, $w - 40 * $z, $siteRowH), $sf)
+        }
+        $nameF = Get-KmFont 9 'Bold'; $f = Get-KmFont 8.5
+        for ($j = 0; $j -lt $t.Rows.Count; $j++) {
+            $s = $t.Rows[$j]; $e = $m.Entries[$s.Name]; $y = $siteHeadH + $j * $siteRowH
+            if ($j -eq $t.Hover) { $hp = New-RoundPath (10 * $z) $y ($w - 20 * $z) ($siteRowH - 2 * $z) (8 * $z); $hb = [Drawing.SolidBrush]::new($P['subtle']); $g.FillPath($hb, $hp); $hb.Dispose(); $hp.Dispose() }
+            $st = if ($e.State) { $e.State } else { 'wait' }
+            # Status: shape + colour + text (filled = online, half = warning, filled red = offline, ring = not checked yet).
+            $d = 9 * $z; $dx = 22 * $z; $dy = $y + ($siteRowH - $d) / 2 - 1
+            switch ($st) {
+                'up'   { $b = [Drawing.SolidBrush]::new($P['success']); $g.FillEllipse($b, $dx, $dy, $d, $d); $b.Dispose() }
+                'warn' { $pn = [Drawing.Pen]::new($P['warning'], 1.6); $g.DrawEllipse($pn, $dx, $dy, $d, $d); $pn.Dispose(); $b = [Drawing.SolidBrush]::new($P['warning']); $g.FillPie($b, $dx, $dy, $d, $d, 90, 180); $b.Dispose() }
+                'down' { $b = [Drawing.SolidBrush]::new($P['danger']); $g.FillEllipse($b, $dx, $dy, $d, $d); $b.Dispose() }
+                default { $pn = [Drawing.Pen]::new($P['text-muted'], 1.6); $g.DrawEllipse($pn, $dx + 0.5, $dy + 0.5, $d - 1, $d - 1); $pn.Dispose() }
+            }
+            $lb = [Drawing.SolidBrush]::new($P[$script:SiteLook[$st][1]])
+            $g.DrawString($script:SiteLook[$st][0], $f, $lb, [Drawing.RectangleF]::new(40 * $z, $y, 110 * $z, $siteRowH), $sf); $lb.Dispose()
+            $g.DrawString($s.Name, $nameF, $tb, [Drawing.RectangleF]::new(156 * $z, $y, 220 * $z, $siteRowH), $sf)
+            $g.DrawString(($s.Url -replace '^https?://', ''), $f, $mb, [Drawing.RectangleF]::new(384 * $z, $y, $w - 720 * $z, $siteRowH), $sf)
+            $detail = Format-DevSiteDetail $e
+            if ($st -eq 'down' -and $e.Since) { $detail = "sinds $($e.Since.ToString('HH:mm')) $([char]0xB7) $detail" }
+            $g.DrawString($detail, $f, $mb, [Drawing.RectangleF]::new($w - 330 * $z, $y, 310 * $z, $siteRowH), $rf)
+        }
+        $tb.Dispose(); $mb.Dispose(); $sf.Dispose(); $rf.Dispose()
+    })
+    $siteAt = { param($Y) $j = [Math]::Floor(($Y - $siteHeadH) / $siteRowH); if ($Y -ge $siteHeadH -and $j -lt $sitesPanel.Tag.Rows.Count) { [int]$j } else { -1 } }
+    $sitesPanel.Add_MouseMove({
+        $j = & $siteAt $_.Y; $t = $this.Tag
+        if ($j -eq $t.Hover) { return }
+        $t.Hover = $j; $this.Cursor = $(if ($j -ge 0) { 'Hand' } else { 'Default' })
+        $tip = ''
+        if ($j -ge 0) {
+            $s = $t.Rows[$j]; $e = $script:SiteMon.Entries[$s.Name]
+            $tip = "$($s.Url)`n$(Format-DevSiteDetail $e)`nElke $($s.Interval) s gecontroleerd$(if ($e.At) { ", laatst om $($e.At.ToString('HH:mm:ss'))" })`nKlik om te openen"
+        }
+        $script:Tips.SetToolTip($this, $tip); $this.Invalidate()
+    })
+    $sitesPanel.Add_MouseLeave({ if ($this.Tag.Hover -ge 0) { $this.Tag.Hover = -1; $this.Invalidate() } })
+    $sitesPanel.Add_MouseClick({ $j = & $siteAt $_.Y; if ($_.Button -eq 'Left' -and $j -ge 0) { Open-DevUrl $this.Tag.Rows[$j].Url } })
+    $sitesCheck = New-KmButton '' ([string][char]0xE72C) 'icon' { foreach ($e in $script:SiteMon.Entries.Values) { $e.At = $null } } 'Alle websites nu controleren'
+    $sitesCheck.Location = [Drawing.Point]::new($cardW - (& $sz 10) - $sitesCheck.Width, (& $sz 6))
+    $sitesEdit = New-KmButton '' ([string][char]0xE70F) 'icon' { & $openSites } 'Websites bewerken'
+    $sitesEdit.Location = [Drawing.Point]::new($sitesCheck.Left - $sitesEdit.Width - (& $sz 4), (& $sz 6))
+    $sitesPanel.Controls.AddRange(@($sitesEdit, $sitesCheck))
+    $body.Controls.Add($sitesPanel)
+    # Rows matching the search; the section is hidden in a group tab and when the search matches no site.
+    $renderSites = {
+        param([switch]$NoLayout)   # the caller relayouts itself
+        $m = $script:SiteMon; $q = $search.Text.Trim(); $t = $sitesPanel.Tag
+        $t.Rows = @($m.Sites | Where-Object { -not $q -or "$($_.Name) $($_.Url)".IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+        $match = -not $state.TabGroup -and ($t.Rows.Count -gt 0 -or -not $q)
+        $height = $siteHeadH + [Math]::Max(1, $t.Rows.Count) * $siteRowH + (& $sz 8) + $Shadow
+        $changed = $match -ne $t.Match -or $height -ne $sitesPanel.Height
+        $t.Match = $match; $sitesPanel.Visible = $match; $sitesPanel.Height = $height; $t.Hover = -1
+        $sitesPanel.Invalidate()
+        if ($changed -and -not $NoLayout) { & $relayout }
+    }
+    $openSites = {
+        if (-not $form.Visible) { & $showWindow }
+        if (Show-DevSitesDialog $form) { & $reloadSites; & $renderSites }
+        & $clearHover
+    }
     $form.Controls.Add($body); $form.Controls.Add($footer); $form.Controls.Add($tabBar); $form.Controls.Add($header)
 
     # ---------------- rendering ----------------
@@ -838,6 +932,7 @@ public struct PT { public int X; public int Y; }
     $relayout = {
         $total = $header.Height + $footer.Height + (& $sz 14) + $(if ($groups.Count) { $tabBar.Height } else { 0 })
         foreach ($c in $state.Cards.Values) { if ($c.Panel.Tag.Match) { $total += $c.Panel.Height + $c.Panel.Margin.Bottom } }
+        if ($sitesPanel.Tag.Match) { $total += $sitesPanel.Height + $sitesPanel.Margin.Vertical }
         $form.Height = [Math]::Min($total, [Windows.Forms.Screen]::FromControl($form).WorkingArea.Height - 40)
     }
 
@@ -854,6 +949,7 @@ public struct PT { public int X; public int Y; }
             $panel.Tag.Match = (-not $tabG -or $p.Key -in $tabG.Members) -and (-not $q -or $hay.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0)
             $panel.Visible = $panel.Tag.Match
         }
+        & $renderSites -NoLayout
         $body.ResumeLayout(); & $relayout
     }
     $selectTab = { param([string]$Key) $state.Tab = $Key; $state.TabGroup = $groups | Where-Object Key -eq $Key; $tabBar.Invalidate(); & $renderGroups; & $applyFilter }
@@ -998,9 +1094,36 @@ public struct PT { public int X; public int Y; }
     }
     & $showUpdate
 
+    # ---------------- website poller ----------------
+    # Due sites are checked in a background runspace; a notice goes out when a site goes offline or comes back.
+    $sitesLib = Join-Path $PSScriptRoot 'devsites.ps1'
+    $pollSites = {
+        $m = $script:SiteMon
+        if ($m.Handle -and $m.Handle.IsCompleted) {
+            $res = $null; try { $res = $m.Job.EndInvoke($m.Handle) | Select-Object -First 1 } catch { }
+            $m.Job.Dispose(); $m.Job = $null; $m.Handle = $null
+            if ($res) {
+                foreach ($s in $m.Sites) {
+                    $r = $res[$s.Name]; $e = $m.Entries[$s.Name]; if (-not $r -or -not $e) { continue }
+                    switch (Update-DevSiteEntry $e $r) {
+                        'down' { Show-DevNotice $null "$($s.Name) is offline" (Format-DevSiteDetail $e) }
+                        'up'   { Show-DevNotice $null "$($s.Name) is weer online" (Format-DevSiteDetail $e) 'Info' }
+                    }
+                }
+            }
+            $sitesPanel.Invalidate()
+        } elseif (-not $m.Handle) {
+            $due = @($m.Sites | Where-Object { Test-DevSiteDue $m.Entries[$_.Name] $_ })
+            if (-not $due.Count) { return }
+            $ps = [PowerShell]::Create(); [void]$ps.AddScript({ param($lib, $sites) . $lib; Invoke-DevSiteChecks $sites }).AddArgument($sitesLib).AddArgument($due)
+            $m.Job = $ps; $m.Handle = $ps.BeginInvoke()
+        }
+    }
+
     # ---------------- live log tail + sync status ----------------
     $logTimer = [Windows.Forms.Timer]@{ Interval = 1000 }
     $logTimer.Add_Tick({
+        & $pollSites
         # Updates: check at start and every 6 hours (exe only); installing runs in the same background slot.
         $up = $script:Upd
         if ($up.Handle -and $up.Handle.IsCompleted) {
@@ -1100,7 +1223,7 @@ public struct PT { public int X; public int Y; }
         if (-not ([Windows.Forms.Screen]::AllScreens | Where-Object { $_.WorkingArea.Contains([Drawing.Point]::new($script:Cfg.X + 40, $script:Cfg.Y + 20)) })) { $form.StartPosition = 'CenterScreen' }
     }
     foreach ($k in $script:Cfg.Expanded) { if ($state.Cards[$k]) { & $toggleLog $k } }
-    if ($state.Tab) { & $applyFilter }
+    if ($state.Tab) { & $applyFilter } else { & $renderSites -NoLayout }
     & $renderGroups
     & $relayout
 

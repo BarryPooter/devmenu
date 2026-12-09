@@ -67,11 +67,11 @@ function Update-DevTrayText([int]$Running) {
     $script:Tray.Text = 'Devmenu' + $(if ($Running -eq 1) { ' - 1 project draait' } elseif ($Running) { " - $Running projecten draaien" })
 }
 
-function Show-DevNotice([string]$Key, [string]$Title, [string]$Text) {
+function Show-DevNotice([string]$Key, [string]$Title, [string]$Text, [string]$Icon = 'Warning') {
     if ($null -ne $script:NoticeLog) { $script:NoticeLog.Add("$Key|$Title|$Text") }   # tests
     if (-not $script:Tray) { return }
     $script:Tray.Tag.LastKey = $Key
-    $script:Tray.ShowBalloonTip(10000, $Title, $(if ($Text) { $Text } else { ' ' }), 'Warning')
+    $script:Tray.ShowBalloonTip(10000, $Title, $(if ($Text) { $Text } else { ' ' }), $Icon)
 }
 
 # Most telling log line: the last error-like line, else the last line.

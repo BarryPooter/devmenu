@@ -20,7 +20,7 @@ Windows-only popup/terminal menu to start, stop and open local dev environments 
 
 ## Structure
 
-- `src/` — the scripts embedded in the exe: `devmenu.ps1` (entry, terminal menu), `devlib.ps1` (config, process/status logic), `devgui.ps1` (popup, theme picker, Km* UI helpers), `deveditor.ps1` (project + group editor, copy/paste), `devtray.ps1` (tray icon, notifications), `devdocker.ps1` (docker overview), `devssh.ps1` (SSH servers: config parsing, Windows/WSL file access, connect, the SSH dialog; no devlib dependency)
+- `src/` — the scripts embedded in the exe: `devmenu.ps1` (entry, terminal menu), `devlib.ps1` (config, process/status logic), `devgui.ps1` (popup, theme picker, Km* UI helpers), `deveditor.ps1` (project + group editor, copy/paste), `devtray.ps1` (tray icon, notifications), `devdocker.ps1` (docker overview), `devssh.ps1` (SSH servers: config parsing, Windows/WSL file access, connect, the SSH dialog; no devlib dependency), `devsites.ps1` (website poller: `sites.psd1`, parallel GET checks, the offline/online state machine, the Websites dialog)
 - `src/samples/` — first-run configs copied to `%LOCALAPPDATA%\devmenu\`
 - `src/ssh-sync/` — `Sync-SshHosts.ps1` (read-only `aws ec2 describe-instances` -> `~/.ssh/config.d/aws.conf` on Windows or in WSL, `-Target win|wsl`; dot-sources `devssh.ps1`)
 - `launcher/` — `DevmenuLauncher.cs`: extracts the embedded scripts per build to `%LOCALAPPDATA%\devmenu\app\<version>-<hash>\` and runs pwsh
@@ -54,4 +54,5 @@ Windows-only popup/terminal menu to start, stop and open local dev environments 
 - Stop commands must never delete data (`down -v`, `ddev delete`, DB resets); the editor enforces this.
 - Docker cleanup removes stopped containers only, never volumes or images.
 - AWS access stays read-only.
+- The website poller only sends plain GETs (no credentials, no cookies); certificate errors count as offline.
 - Never commit personal configs, IPs, account ids or key names.

@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "Separate sites.psd1 list (name, url, interval 15-3600 s). Parallel GET checks with cert validation; online <400, warning 4xx, offline 5xx/timeout/TLS. Websites section in the popup, edit dialog, tray notice after 2 failures in a row and on recovery.",
+  "displayId": "T-017",
+  "id": "T-017",
+  "order": 80,
+  "phase": "next",
+  "status": "complete",
+  "title": "Website poller: monitor external sites",
+  "type": "feature"
+}

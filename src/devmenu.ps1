@@ -13,6 +13,7 @@ param([string]$Arg1, [string]$Arg2)
 
 . (Join-Path $PSScriptRoot 'devlib.ps1')
 . (Join-Path $PSScriptRoot 'devssh.ps1')
+. (Join-Path $PSScriptRoot 'devsites.ps1')
 
 # Runs `devmenu.ps1 <key> <action>` in its own pwsh process, so the menu stays responsive.
 function Invoke-Launcher([string]$Key, [string]$Action, [switch]$Background) {
