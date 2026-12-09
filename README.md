@@ -37,6 +37,14 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
   - Na twee fouten op rij krijg je een melding dat de site offline is, en weer een melding als hij terug is. Ook als het venster verborgen is.
   - Sites beheer je via het potlood in het blok. Met **Testen** vraag je een URL direct een keer op.
   - Het devmenu doet alleen een gewone GET, zonder login of cookies.
+- **Notities**: een notitieblok met markdown, algemeen of per project.
+  - Openen via de notitieknop in de kop, het menu in het systeemvak, of overal met `Ctrl+Alt+N` (nieuwe notitie). Op een projectkaart staat het aantal notities; een klik toont de notities van dat project. Via het rechtsklikmenu maak je er een.
+  - De editor toont de opmaak direct: koppen, lijsten die doorlopen op Enter, checkboxen die je aanklikt, tabellen, citaten, links en codeblokken met kleuren per taal (o.a. PHP, JS/TS, bash, PowerShell, SQL, JSON, YAML). De tab **Markdown** laat de bron zien.
+  - **Kopieer opgemaakt** (`Ctrl+Shift+C`) zet de notitie met opmaak en codekleuren op het klembord, voor Outlook, Teams en Word. Plakken vanuit een webpagina of Word wordt omgezet naar markdown. Een geplakte schermafbeelding komt in een map `img` naast de notitie.
+  - Alles wordt vanzelf opgeslagen. De eerste regel is de titel en ook de bestandsnaam.
+  - Je kunt een notitie ook in VS Code bewerken. Komt het devmenu weer in beeld, dan haalt het die wijziging op. Heb je in beide iets veranderd, dan kies je **Herladen** of **Overschrijven**.
+  - Zoeken (`Ctrl+F`) zoekt in titels en tekst. Verwijderen gaat naar de Prullenbak.
+  - Nodig: de Microsoft Edge WebView2 Runtime (zit standaard in Windows 11). De notitiepagina laadt niets van internet.
 - **Zoeken**: met `/` of `Ctrl+K` filter je op naam, key of branch. `Enter` start of stopt de eerste treffer.
 - **Toetsen**: `1`-`9` starten of stoppen een project.
 - **Docker-overzicht**: klik op **Docker actief** in de kop. Je ziet:
@@ -81,9 +89,11 @@ Alles van jou staat in `%LOCALAPPDATA%\devmenu\`:
 |---|---|
 | `projects.psd1` | Je projecten. De eerste keer staan er twee voorbeelden en een groep in. Bewerk ze via het potlood. |
 | `sites.psd1` | Je websites (naam, URL, interval). Het bestand ontstaat bij de eerste keer **Opslaan** in het blok Websites. |
+| `notes\` | Je notities als `.md`-bestanden: algemene in de map zelf, die van een project in een submap met de key van het project. |
 | `ssh-sync.psd1` | AWS-profielen, regio's, de loginnaam per server en welke sleutel bij welk key pair hoort. |
 | `window.json` | Positie van het venster, het thema, de tekstgrootte, het gekozen tabje, of het devmenu met Windows mee start en waar ssh draait (`SshHost`: `win` of `wsl`). |
 | `logs\` | Het log per project. |
+| `webview2\` | Gegevens van de editor in het notitievenster (cache). |
 
 De exe pakt zijn scripts uit naar `%LOCALAPPDATA%\devmenu\app\`. Een nieuwe versie ruimt de oude versie zelf op.
 
@@ -93,5 +103,7 @@ De exe pakt zijn scripts uit naar `%LOCALAPPDATA%\devmenu\app\`. Een nieuwe vers
 pwsh ./src/devmenu.ps1 gui      # popup direct vanuit de bron (mee opstarten werkt alleen vanuit de exe)
 ./build.ps1                     # bouwt dist\devmenu.exe (gebruikt csc.exe van Windows, geen SDK nodig)
 ```
+
+De notitie-editor staat kant-en-klaar in `src/notes/notes-lib.js` en `notes-lib.css` (Toast UI Editor 3.2.3, Prism 1.30.0), de WebView2-DLL's in `src/lib/webview2/` (1.0.4370.26). Bijwerken van de editor: pas de versies aan in `tools/notes-bundle/package.json` en draai `tools/notes-bundle/build.ps1` (heeft Node.js nodig). De build van de exe gebruikt alleen wat in `src/` staat.
 
 Een release met een tag als `1.00.00` laat GitHub Actions `devmenu.exe` bouwen en aan de release hangen.

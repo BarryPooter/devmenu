@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="nl" data-theme="keukenmagazijn-light">
+<head>
+<meta charset="utf-8">
+<!-- Local only: scripts and styles from devmenu itself, images from the notes folder (notes.data). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://notes.data data: blob:; font-src 'self' data:">
+<title>Notities</title>
+<!-- Relative links in a note (img/...) resolve against its folder; notes.js moves this base per note. -->
+<base id="base" href="https://notes.data/">
+<link rel="stylesheet" href="https://devmenu.notes/km/km-thema.css">
+<link rel="stylesheet" href="https://devmenu.notes/notes/notes-lib.css">
+<link rel="stylesheet" href="https://devmenu.notes/notes/notes.css">
+</head>
+<body>
+<aside id="side">
+  <div class="side-head">
+    <div class="search"><span class="ico" aria-hidden="true">&#xE721;</span><input id="q" type="search" placeholder="Zoeken (Ctrl+F)" aria-label="Zoeken in notities"></div>
+    <button id="new" class="btn primary" title="Nieuwe notitie (Ctrl+N)"><span class="ico" aria-hidden="true">&#xE710;</span>Nieuw</button>
+  </div>
+  <div id="chips" role="tablist" aria-label="Filter"></div>
+  <ul id="list" role="listbox" aria-label="Notities"></ul>
+</aside>
+<main id="main">
+  <header id="bar">
+    <label class="scope"><span class="ico" aria-hidden="true">&#xE8B7;</span><select id="scope" aria-label="Hoort bij"></select></label>
+    <span id="status" aria-live="polite"></span>
+    <span class="spacer"></span>
+    <button class="btn icon" id="copyRich" title="Kopieer opgemaakt (Ctrl+Shift+C): voor Outlook, Teams en Word"><span class="ico">&#xE8C8;</span></button>
+    <button class="btn icon" id="copyMd" title="Kopieer als markdown"><span class="ico">&#xE943;</span></button>
+    <button class="btn icon" id="vscode" title="Openen in VS Code"><span class="ico">&#xE70F;</span></button>
+    <button class="btn icon" id="reveal" title="In map tonen"><span class="ico">&#xED25;</span></button>
+    <button class="btn icon danger" id="del" title="Verwijderen (naar de Prullenbak)"><span class="ico">&#xE74D;</span></button>
+  </header>
+  <div id="conflict" class="banner" hidden>
+    <span class="ico" aria-hidden="true">&#xE7BA;</span>
+    <span>Deze notitie is buiten devmenu gewijzigd.</span>
+    <button class="btn secondary" id="reload">Herladen</button>
+    <button class="btn secondary" id="overwrite">Overschrijven</button>
+  </div>
+  <div id="ed"></div>
+  <div id="empty" hidden>
+    <span class="ico big" aria-hidden="true">&#xE70B;</span>
+    <p id="emptyText">Nog geen notities.</p>
+    <button class="btn primary" id="new2"><span class="ico" aria-hidden="true">&#xE710;</span>Nieuwe notitie</button>
+    <p class="hint">Tip: Ctrl+Alt+N maakt overal een nieuwe notitie.</p>
+  </div>
+</main>
+<div id="toast" role="status" hidden></div>
+<script src="https://devmenu.notes/notes/notes-lib.js"></script>
+<script src="https://devmenu.notes/notes/notes.js"></script>
+</body>
+</html>

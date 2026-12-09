@@ -1,0 +1,21 @@
+// Bundle entry: Toast UI Editor + code-syntax-highlight plugin + Prism with the languages devmenu users need.
+import Editor from '@toast-ui/editor';
+import codeSyntaxHighlight from '@toast-ui/editor-plugin-code-syntax-highlight';
+import Prism from 'prismjs';
+import 'prismjs/components/prism-markup-templating.js';
+import 'prismjs/components/prism-php.js';
+import 'prismjs/components/prism-bash.js';
+import 'prismjs/components/prism-powershell.js';
+import 'prismjs/components/prism-sql.js';
+import 'prismjs/components/prism-json.js';
+import 'prismjs/components/prism-yaml.js';
+import 'prismjs/components/prism-typescript.js';
+import 'prismjs/components/prism-docker.js';
+import 'prismjs/components/prism-ini.js';
+import 'prismjs/components/prism-diff.js';
+import 'prismjs/components/prism-python.js';
+import '@toast-ui/editor/dist/toastui-editor.css';
+import '@toast-ui/editor/dist/theme/toastui-editor-dark.css';
+import '@toast-ui/editor-plugin-code-syntax-highlight/dist/toastui-editor-plugin-code-syntax-highlight.css';
+import '@toast-ui/editor/dist/i18n/nl-nl';
+window.NotesLib = { Editor, codeSyntaxHighlight, Prism };

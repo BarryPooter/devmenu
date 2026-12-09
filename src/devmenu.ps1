@@ -76,6 +76,7 @@ function Show-DevCli {
 . (Join-Path $PSScriptRoot 'deveditor.ps1')
 . (Join-Path $PSScriptRoot 'devtray.ps1')
 . (Join-Path $PSScriptRoot 'devdocker.ps1')
+. (Join-Path $PSScriptRoot 'devnotes.ps1')
 
 # ======================= entry =======================
 

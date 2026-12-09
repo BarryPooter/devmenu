@@ -20,6 +20,9 @@ public class KmLabel : System.Windows.Forms.Label {
 '@
 }
 
+# Text size choices (theme picker) -> zoom factor; also used by the notes window.
+$script:TextSizes = @{ klein = 0.9; normaal = 1.0; groot = 1.125 }
+
 # ======================= theme data =======================
 
 function ConvertTo-Oklab([Drawing.Color]$c) {
@@ -377,7 +380,7 @@ function Show-DevGui([switch]$Tray) {
     if (-not $script:DpiModeSet) { [void][Windows.Forms.Application]::SetHighDpiMode('PerMonitorV2'); $script:DpiModeSet = $true }
     try {
         do { $again = Show-DevGuiOnce -Hidden:$hidden | Select-Object -Last 1; $hidden = $false } while ($again)   # $false | 'picker' | 'editor'
-    } finally { Remove-DevTray }
+    } finally { Close-DevNotes; Unregister-DevNotesHotkey; Remove-DevTray }
 }
 
 function Show-DevGuiOnce([switch]$Hidden) {
@@ -411,7 +414,7 @@ public struct PT { public int X; public int Y; }
     else { $c = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $pt.X = $c.X + $c.Width / 2; $pt.Y = $c.Y + $c.Height / 2 }
     [uint32]$dpiX = 0; [uint32]$dpiY = 0
     $script:Dpi = if ([DevWin]::GetDpiForMonitor([DevWin]::MonitorFromPoint($pt, 2), 0, [ref]$dpiX, [ref]$dpiY) -eq 0 -and $dpiX) { $dpiX / 96.0 } else { 1.0 }
-    $script:Zoom = @{ klein = 0.9; normaal = 1.0; groot = 1.125 }[$script:Cfg.TextSize] * $script:Dpi
+    $script:Zoom = $script:TextSizes[$script:Cfg.TextSize] * $script:Dpi
     $families = [Drawing.Text.InstalledFontCollection]::new().Families.Name
     $script:FontName = if ($families -contains 'Inter') { 'Inter' } else { 'Segoe UI' }
     $script:IconFont = if ($families -contains 'Segoe Fluent Icons') { 'Segoe Fluent Icons' } else { 'Segoe MDL2 Assets' }
@@ -483,10 +486,10 @@ public struct PT { public int X; public int Y; }
     $verLbl = New-KmLabel $(if ($env:DEVMENU_VERSION) { $env:DEVMENU_VERSION } else { 'dev' }) $verX (& $sz 22) 8.5 'text-muted'
     $verLbl.Cursor = 'Hand'; $script:Tips.SetToolTip($verLbl, 'Klik om op updates te controleren')
     $verLbl.Add_Click({ & $checkUpdate })
-    $dockerLbl = New-KmLabel 'Docker' ($W - (& $sz 418)) (& $sz 30) 8.5 'text-muted'
+    $dockerLbl = New-KmLabel 'Docker' ($W - (& $sz 462)) (& $sz 30) 8.5 'text-muted'
     $dockerLbl.Cursor = 'Hand'
     $dockerLbl.Add_Click({ Show-DevDockerOverview $form; & $clearHover })
-    $vmLbl = New-KmLabel '' ($W - (& $sz 316)) (& $sz 30) 8.5 'text-muted'
+    $vmLbl = New-KmLabel '' ($W - (& $sz 360)) (& $sz 30) 8.5 'text-muted'
     $themeBtn = New-KmButton '' ([string][char]0xE790) 'icon' { & $openPicker } 'Thema en tekstgrootte'
     $themeBtn.Location = [Drawing.Point]::new($W - (& $sz 96), (& $sz 20))
     $editBtn = New-KmButton '' ([string][char]0xE70F) 'icon' { & $openEditor } 'Projecten bewerken'
@@ -495,10 +498,12 @@ public struct PT { public int X; public int Y; }
     $closeBtn.Location = [Drawing.Point]::new($W - (& $sz 52), (& $sz 20))
     $searchBtn = New-KmButton '' ([string][char]0xE721) 'icon' { if ($search.Parent.Visible) { & $closeSearch } else { & $openSearch } } 'Zoeken (/ of Ctrl+K)'
     $searchBtn.Location = [Drawing.Point]::new($W - (& $sz 184), (& $sz 20))
+    $notesBtn = New-KmButton '' ([string][char]0xE70B) 'icon' { Show-DevNotes } 'Notities (Ctrl+Alt+N: nieuwe notitie)'
+    $notesBtn.Location = [Drawing.Point]::new($W - (& $sz 228), (& $sz 20))
     $search = New-KmTextField (& $sz 230) (& $sz 20) (& $sz 260) (& $sz 36)
     $search.Parent.Visible = $false
     $search.Add_TextChanged({ & $applyFilter })
-    $header.Controls.AddRange(@($subtitle, $verLbl, $dockerLbl, $vmLbl, $searchBtn, $editBtn, $themeBtn, $closeBtn, $search.Parent))
+    $header.Controls.AddRange(@($subtitle, $verLbl, $dockerLbl, $vmLbl, $notesBtn, $searchBtn, $editBtn, $themeBtn, $closeBtn, $search.Parent))
     foreach ($c in $header, $subtitle) { $c.Add_MouseDown($drag) }
 
     $cardW = $W - (& $sz 40) - [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
@@ -736,6 +741,8 @@ public struct PT { public int X; public int Y; }
         & $add 'Map openen' (Get-DevHostPath $p)
         & $add 'Logbestand openen' (Get-DevLogPath $key)
         if ($editors.Code) { [void](& $addCmd 'Openen in VS Code' { param($k) Open-DevEditor (Get-DevProject $k) 'code' }) }
+        [void](& $addCmd 'Notities' { param($k) Show-DevNotes $k })
+        [void](& $addCmd 'Nieuwe notitie' { param($k) Show-DevNotes $k -New })
         if ($editors.Rider -and $p.Host -eq 'win') { [void](& $addCmd 'Openen in Rider' { param($k) Open-DevEditor (Get-DevProject $k) 'rider' }) }
         if ($groups.Count) {
             # Put the project in a group or take it out; saves right away and rebuilds the popup.
@@ -760,6 +767,8 @@ public struct PT { public int X; public int Y; }
         $gitL = New-KmLabel '' 0 (& $sz 13) 8 'text-muted'; $gitL.Visible = $false
         $tickets = New-KmButton '0 tickets' ([string][char]0xE8FD) 'ghost' { Open-DevTickets (Get-DevProject $args[0].Tag.Key) } 'Open tickets (storybloq): opent claude /tickets in een terminal'
         $tickets.Tag.Key = $key; $tickets.Visible = $false; $tickets.Height = & $sz 24; $tickets.Top = & $sz 8
+        $notes = New-KmButton '0 notities' ([string][char]0xE70B) 'ghost' { Show-DevNotes $args[0].Tag.Key } 'Notities van dit project'
+        $notes.Tag.Key = $key; $notes.Visible = $false; $notes.Height = & $sz 24; $notes.Top = & $sz 8
 
         $hoverOn = { $c = $this; while ($c -and -not ($c.Tag -is [hashtable] -and $c.Tag.ContainsKey('Index'))) { $c = $c.Parent }; if ($c -and -not $c.Tag.Hover) { $c.Tag.Hover = $true; $c.Invalidate($true) } }
         $hoverOff = {
@@ -771,11 +780,11 @@ public struct PT { public int X; public int Y; }
             $c.ContextMenuStrip = $menu
             $c.Add_DoubleClick({ & $toggleLog $(if ($this.Tag -is [hashtable]) { $this.Tag.Key } else { $this.Tag }) })
         }
-        foreach ($c in $panel, $nameL, $subL, $expand, $badge, $dot, $action, $open, $private, $spark, $stats, $gitL, $tickets) { $c.Add_MouseEnter($hoverOn); $c.Add_MouseLeave($hoverOff) }
+        foreach ($c in $panel, $nameL, $subL, $expand, $badge, $dot, $action, $open, $private, $spark, $stats, $gitL, $tickets, $notes) { $c.Add_MouseEnter($hoverOn); $c.Add_MouseLeave($hoverOff) }
 
-        $panel.Controls.AddRange(@($nameL, $subL, $expand, $badge, $dot, $action, $open, $private, $spark, $stats, $gitL, $tickets, $logBox))
+        $panel.Controls.AddRange(@($nameL, $subL, $expand, $badge, $dot, $action, $open, $private, $spark, $stats, $gitL, $tickets, $notes, $logBox))
         $body.Controls.Add($panel)
-        $state.Cards[$key] = @{ Panel = $panel; Dot = $dot; Action = $action; Open = $open; Private = $private; Spark = $spark; Stats = $stats; LogBox = $logBox; Expand = $expand; Name = $nameL; Git = $gitL; Tickets = $tickets }
+        $state.Cards[$key] = @{ Panel = $panel; Dot = $dot; Action = $action; Open = $open; Private = $private; Spark = $spark; Stats = $stats; LogBox = $logBox; Expand = $expand; Name = $nameL; Git = $gitL; Tickets = $tickets; Notes = $notes }
         $state.Hist[$key] = [Collections.Generic.List[double]]::new(); $state.MemHist[$key] = [Collections.Generic.List[double]]::new()
         $i++
     }
@@ -925,7 +934,18 @@ public struct PT { public int X; public int Y; }
         if ($w.Tickets) {
             Set-KmButtonText $card.Tickets "$($w.Tickets) ticket$(if ($w.Tickets -ne 1) { 's' })"
             $card.Tickets.Left = $x; $card.Tickets.Visible = $true
+            $x = $card.Tickets.Right + (& $sz 4)
         } else { $card.Tickets.Visible = $false }
+        $card.LineEnd = $x   # not from .Visible: that reads false while the window is hidden
+        & $renderNotes $Key
+    }
+    # Notes count after git and tickets on the name line.
+    $renderNotes = {
+        param([string]$Key)
+        $card = $state.Cards[$Key]; $n = $script:NoteCounts[$Key]
+        if (-not $n) { $card.Notes.Visible = $false; return }
+        Set-KmButtonText $card.Notes "$n notitie$(if ($n -ne 1) { 's' })"
+        $card.Notes.Left = $(if ($card.LineEnd) { $card.LineEnd } else { $card.Name.Right + (& $sz 10) }); $card.Notes.Visible = $true
     }
     # Next git round in ~10 s, after a fetch or pull had time to finish.
     $refreshWorkSoon = { $state.WorkAt = (Get-Date).AddSeconds(-20) }
@@ -971,6 +991,7 @@ public struct PT { public int X; public int Y; }
         foreach ($p in $projects) { & $render $p.Key; if ($state.Work[$p.Key]) { & $renderWork $p.Key } }
         $dockerLbl.ForeColor = $script:Pal[$(if ($state.DockerOn) { 'success-ink' } else { 'text-muted' })]
         $form.Invalidate($true)
+        Update-DevNotesTheme
     }
     # A modal dialog swallows MouseLeave events: clear any hover state left behind.
     $clearHover = {
@@ -1223,6 +1244,9 @@ public struct PT { public int X; public int Y; }
         if (-not ([Windows.Forms.Screen]::AllScreens | Where-Object { $_.WorkingArea.Contains([Drawing.Point]::new($script:Cfg.X + 40, $script:Cfg.Y + 20)) })) { $form.StartPosition = 'CenterScreen' }
     }
     foreach ($k in $script:Cfg.Expanded) { if ($state.Cards[$k]) { & $toggleLog $k } }
+    $script:NoteCounts = Get-DevNoteCounts
+    foreach ($p in $projects) { & $renderNotes $p.Key }
+    Update-DevNotesTheme   # a rebuild (text size, DPI) also reaches an open notes window
     if ($state.Tab) { & $applyFilter } else { & $renderSites -NoLayout }
     & $renderGroups
     & $relayout
@@ -1247,7 +1271,9 @@ public struct PT { public int X; public int Y; }
         if ($LogKey -and $state.Cards[$LogKey] -and -not $state.Expanded[$LogKey]) { & $toggleLog $LogKey }
     }
     # Used by the tray menu (devtray.ps1); the tray icon itself outlives this window.
-    $script:Gui = @{ Projects = $projects; State = $state; Show = $showWindow; Toggle = $toggleAction; Group = $groupAction; GroupUp = $groupUp; Ssh = $openSsh
+    # Notes changed (new, moved, deleted): recount for the card buttons.
+    $notesChanged = { $script:NoteCounts = Get-DevNoteCounts; foreach ($p in $projects) { & $renderNotes $p.Key } }
+    $script:Gui = @{ Projects = $projects; State = $state; Show = $showWindow; Toggle = $toggleAction; Group = $groupAction; GroupUp = $groupUp; Ssh = $openSsh; NotesChanged = $notesChanged
                      Quit = { $state.Quit = $true; $form.Close() }
                      Autostart = { $on = -not (Test-Path (Get-DevStartupLink)); Set-DevAutostart $on; $script:Cfg.Autostart = $on; & $saveSettings } }
     $form.Add_FormClosing({
@@ -1267,6 +1293,12 @@ public struct PT { public int X; public int Y; }
     $form.Add_FormClosed({ $script:Gui = $null; $ctx.ExitThread() })   # no tray actions on a disposed window during a rebuild
 
     $statusTimer.Start(); $logTimer.Start()
+    # Ctrl+Alt+N: registered once the popup is up, so compiling its helper does not slow the start.
+    if ($null -eq $script:NotesHotkey) {
+        $hkTimer = [Windows.Forms.Timer]@{ Interval = 1500 }
+        $hkTimer.Add_Tick({ $this.Stop(); $this.Dispose(); Register-DevNotesHotkey })
+        $hkTimer.Start()
+    }
     # Create the window handle even when starting hidden: the launcher finds the window by its title to show it.
     $pref = 2  # DWMWCP_ROUND: rounded window corners on Windows 11
     [void][DevWin]::DwmSetWindowAttribute($form.Handle, 33, [ref]$pref, 4)

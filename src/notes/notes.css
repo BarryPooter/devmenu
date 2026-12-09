@@ -1,0 +1,134 @@
+/* Devmenu notes page. Colours only from the KM theme tokens (km-thema.css); the Toast UI editor
+   and Prism are restyled with them, so all 13 themes work. Icons: Segoe Fluent Icons (Windows). */
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid; grid-template-columns: 300px 1fr; overflow: hidden;
+  font: 14px/1.5 Inter, 'Segoe UI', sans-serif; color: var(--km-text); background: var(--km-bg);
+}
+[hidden] { display: none !important; }
+.ico { font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; font-style: normal; line-height: 1; }
+.ico.big { font-size: 40px; color: var(--km-text-muted); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--km-focus, var(--km-accent)); outline-offset: 1px; }
+
+/* ---------- buttons ---------- */
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid transparent;
+  border-radius: 10px; background: transparent; cursor: pointer; white-space: nowrap; }
+.btn.primary { background: var(--km-accent); color: var(--km-on-accent); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.secondary { background: var(--km-surface); border-color: var(--km-border); }
+.btn.secondary:hover, .btn.icon:hover { background: var(--km-subtle); }
+.btn.icon { width: 34px; padding: 0; justify-content: center; font-size: 15px; color: var(--km-text-muted); }
+.btn.icon:hover { color: var(--km-text); }
+.btn.danger:hover { color: var(--km-danger-ink, var(--km-danger)); }
+
+/* ---------- sidebar ---------- */
+#side { display: flex; flex-direction: column; min-height: 0; background: var(--km-surface); border-right: 1px solid var(--km-border); }
+.side-head { display: flex; gap: 8px; padding: 14px 12px 10px; }
+.search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--km-border);
+  border-radius: 10px; background: var(--km-bg); color: var(--km-text-muted); }
+.search:focus-within { border-color: var(--km-accent); }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--km-text); font: inherit; }
+#chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px; border-bottom: 1px solid var(--km-border); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--km-border);
+  border-radius: 999px; background: transparent; font-size: 12.5px; cursor: pointer; color: var(--km-text-muted); }
+.chip:hover { background: var(--km-hover); color: var(--km-text); }
+.chip.on { background: var(--km-accent-soft); border-color: var(--km-accent); color: var(--km-text); font-weight: 600; }
+.chip .count { font-size: 11px; color: var(--km-text-muted); font-weight: 400; }
+#list { flex: 1; overflow-y: auto; margin: 0; padding: 6px; list-style: none; }
+.item { padding: 9px 10px; border-radius: 10px; cursor: pointer; border: 1px solid transparent; }
+.item + .item { margin-top: 2px; }
+.item:hover { background: var(--km-hover); }
+.item.on { background: var(--km-accent-soft); border-color: color-mix(in oklab, var(--km-accent) 35%, transparent); }
+.item .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .snip { font-size: 12.5px; color: var(--km-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .meta { display: flex; gap: 8px; align-items: center; margin-top: 2px; font-size: 12px; color: var(--km-text-muted); }
+.tag { padding: 0 7px; border-radius: 6px; background: var(--km-subtle); color: var(--km-text); font-size: 11.5px; }
+.tag.general { background: transparent; border: 1px solid var(--km-border); color: var(--km-text-muted); }
+.none { padding: 18px 10px; color: var(--km-text-muted); text-align: center; }
+
+/* ---------- main ---------- */
+#main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#bar { display: flex; align-items: center; gap: 4px; padding: 10px 14px; border-bottom: 1px solid var(--km-border); background: var(--km-surface); }
+.scope { display: inline-flex; align-items: center; gap: 6px; color: var(--km-text-muted); }
+.scope select { height: 32px; padding: 0 8px; border: 1px solid var(--km-border); border-radius: 8px; background: var(--km-bg); color: var(--km-text); font: inherit; }
+#status { margin-left: 10px; font-size: 12.5px; color: var(--km-text-muted); }
+#status.bad { color: var(--km-danger-ink, var(--km-danger)); }
+.spacer { flex: 1; }
+.banner { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--km-warning-soft); color: var(--km-text);
+  border-bottom: 1px solid var(--km-warning); }
+.banner .ico { color: var(--km-warning-ink, var(--km-warning)); font-size: 16px; }
+#ed { flex: 1; min-height: 0; }
+#empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--km-text-muted); }
+#empty p { margin: 0; }
+#empty .hint { font-size: 12.5px; }
+#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); padding: 9px 16px; border-radius: 10px;
+  background: var(--km-text); color: var(--km-bg); box-shadow: var(--km-shadow-lg); font-size: 13px; z-index: 50; }
+#toast.bad { background: var(--km-danger); color: var(--km-on-accent); }
+.copy-stage { position: fixed; left: -10000px; top: 0; width: 800px; }
+
+/* ---------- Toast UI editor in KM tokens (html prefix wins over the bundle's own rules) ---------- */
+html[data-theme] .toastui-editor-defaultUI { border: 0; border-radius: 0; background: var(--km-surface); font-family: inherit; }
+html[data-theme] .toastui-editor-defaultUI-toolbar { background: var(--km-bg); border-bottom: 1px solid var(--km-border); padding: 0 10px; }
+html[data-theme] .toastui-editor-toolbar-divider { background: var(--km-border); }
+html[data-theme] .toastui-editor-defaultUI-toolbar button { border-color: transparent; }
+html[data-theme] .toastui-editor-defaultUI-toolbar button:not(:disabled):hover { background-color: var(--km-subtle); border-color: var(--km-border); }
+html[data-theme] .toastui-editor-main, html[data-theme] .toastui-editor-ww-container, html[data-theme] .toastui-editor-md-container,
+html[data-theme] .toastui-editor-main-container { background: var(--km-surface); }
+html[data-theme] .toastui-editor-mode-switch { background: var(--km-bg); border-top: 1px solid var(--km-border); }
+html[data-theme] .toastui-editor-mode-switch .tab-item { background: var(--km-subtle); color: var(--km-text-muted); border-color: var(--km-border); }
+html[data-theme] .toastui-editor-mode-switch .tab-item.active { background: var(--km-surface); color: var(--km-text); border-top-color: var(--km-surface); }
+html[data-theme] .toastui-editor-contents, html[data-theme] .toastui-editor-contents p, html[data-theme] .toastui-editor-contents li,
+html[data-theme] .toastui-editor-contents td, html[data-theme] .toastui-editor-contents th { color: var(--km-text); font-family: inherit; font-size: 15px; }
+html[data-theme] .toastui-editor-contents h1, html[data-theme] .toastui-editor-contents h2, html[data-theme] .toastui-editor-contents h3,
+html[data-theme] .toastui-editor-contents h4, html[data-theme] .toastui-editor-contents h5, html[data-theme] .toastui-editor-contents h6 { color: var(--km-text); border-bottom-color: var(--km-border); }
+html[data-theme] .toastui-editor-contents a { color: var(--km-accent); }
+html[data-theme] .toastui-editor-contents blockquote { border-left: 4px solid var(--km-accent); }
+html[data-theme] .toastui-editor-contents blockquote p, html[data-theme] .toastui-editor-contents blockquote li { color: var(--km-text-muted); }
+html[data-theme] .toastui-editor-contents hr { border-top-color: var(--km-border); }
+html[data-theme] .toastui-editor-contents table { border-color: var(--km-border); }
+html[data-theme] .toastui-editor-contents table th { background: var(--km-subtle); color: var(--km-text); }
+html[data-theme] .toastui-editor-contents table td, html[data-theme] .toastui-editor-contents table th { border-color: var(--km-border); }
+html[data-theme] .toastui-editor-contents code { background: var(--km-subtle); color: var(--km-danger-ink, var(--km-text)); font-family: var(--km-font-mono, Consolas, monospace); }
+html[data-theme] .toastui-editor-contents pre, html[data-theme] .toastui-editor-ww-code-block-highlighting pre { background: var(--km-bg); font-family: var(--km-font-mono, Consolas, monospace); border: 1px solid var(--km-border); border-radius: 10px; }
+html[data-theme] .toastui-editor-contents pre code { background: transparent; color: var(--km-text); font-size: 13.5px; }
+html[data-theme] .toastui-editor-contents .task-list-item::before { border-color: var(--km-text-muted); background-color: var(--km-surface); }
+html[data-theme] .toastui-editor-contents .task-list-item.checked::before { background-color: var(--km-accent); border-color: var(--km-accent); }
+html[data-theme] .toastui-editor-contents .task-list-item.checked { color: var(--km-text-muted); }
+html[data-theme] .toastui-editor-contents .toastui-editor-ww-code-block::after, html[data-theme] .toastui-editor-ww-code-block-language { background: var(--km-subtle); color: var(--km-text); }
+html[data-theme] .toastui-editor-ww-code-block-language input { color: var(--km-text); background: var(--km-surface); }
+html[data-theme] .ProseMirror, html[data-theme] .toastui-editor-md-container .toastui-editor { color: var(--km-text); }
+html[data-theme] .toastui-editor-md-container .toastui-editor-md-preview { background: var(--km-surface); }
+html[data-theme] .placeholder.ProseMirror::before, html[data-theme] .ProseMirror .placeholder { color: var(--km-text-muted); }
+html[data-theme] .toastui-editor-popup, html[data-theme] .toastui-editor-context-menu, html[data-theme] .toastui-editor-dropdown-toolbar {
+  background: var(--km-surface); border-color: var(--km-border); color: var(--km-text); box-shadow: var(--km-shadow-md); }
+html[data-theme] .toastui-editor-popup-body input[type=text] { background: var(--km-bg); color: var(--km-text); border-color: var(--km-border); }
+html[data-theme] .toastui-editor-popup-body label, html[data-theme] .toastui-editor-popup-add-heading h1, html[data-theme] .toastui-editor-popup-add-heading h2,
+html[data-theme] .toastui-editor-popup-add-heading h3, html[data-theme] .toastui-editor-popup-add-heading h4,
+html[data-theme] .toastui-editor-popup-add-heading h5, html[data-theme] .toastui-editor-popup-add-heading h6, html[data-theme] .toastui-editor-popup-add-heading p { color: var(--km-text); }
+html[data-theme] .toastui-editor-popup-add-heading ul li:hover { background: var(--km-hover); }
+html[data-theme] .toastui-editor-popup-body .toastui-editor-ok-button { background: var(--km-accent); color: var(--km-on-accent); }
+html[data-theme] .toastui-editor-tooltip { background: var(--km-text); color: var(--km-bg); }
+html[data-theme] .toastui-editor-tooltip .arrow { background: var(--km-text); }
+
+/* Prism tokens in the chart colours (same order as the popup). */
+html[data-theme] .token.comment, html[data-theme] .token.prolog, html[data-theme] .token.doctype, html[data-theme] .token.cdata { color: var(--km-text-muted); font-style: italic; }
+html[data-theme] .token.punctuation { color: var(--km-text-muted); }
+html[data-theme] .token.keyword, html[data-theme] .token.important, html[data-theme] .token.atrule, html[data-theme] .token.rule { color: var(--km-chart-7); }
+html[data-theme] .token.string, html[data-theme] .token.char, html[data-theme] .token.attr-value, html[data-theme] .token.inserted { color: var(--km-chart-3); }
+html[data-theme] .token.number, html[data-theme] .token.boolean, html[data-theme] .token.constant, html[data-theme] .token.symbol { color: var(--km-chart-2); }
+html[data-theme] .token.function, html[data-theme] .token.class-name { color: var(--km-chart-1); }
+html[data-theme] .token.variable, html[data-theme] .token.property, html[data-theme] .token.regex { color: var(--km-chart-5); }
+html[data-theme] .token.tag, html[data-theme] .token.selector, html[data-theme] .token.deleted { color: var(--km-chart-8); }
+html[data-theme] .token.attr-name, html[data-theme] .token.builtin, html[data-theme] .token.entity, html[data-theme] .token.url { color: var(--km-chart-4); }
+html[data-theme] .token.operator { color: var(--km-text); }
+
+/* Vice City extras: pastel sunset behind the page, glassy panels, palette stripe under the toolbar. */
+html[data-theme="vice-city"] body { background: linear-gradient(180deg, #e3e0fa 0%, #efdcf3 30%, #f9dde9 62%, #fde5d3 100%); }
+html[data-theme="vice-city"] #side, html[data-theme="vice-city"] #bar { background: rgba(255, 255, 255, 0.78); }
+html[data-theme="vice-city"] .toastui-editor-defaultUI-toolbar {
+  border-bottom: 3px solid transparent;
+  border-image: linear-gradient(90deg, #6a3fb5, #c8186f, #ff8a4c, #ffb36b) 1; }
+html[data-theme="vice-city"] .btn.primary { background: linear-gradient(90deg, #6a3fb5, #c8186f); }

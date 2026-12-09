@@ -1,0 +1,11 @@
+{
+  "name": "devmenu-notes-bundle",
+  "private": true,
+  "description": "Builds src/notes/notes-lib.js and notes-lib.css. Only needed to update the vendored editor; the devmenu build does not use it.",
+  "devDependencies": {
+    "@toast-ui/editor": "3.2.3",
+    "@toast-ui/editor-plugin-code-syntax-highlight": "3.1.0",
+    "esbuild": "0.28.2",
+    "prismjs": "1.30.0"
+  }
+}

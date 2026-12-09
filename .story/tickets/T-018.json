@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "WebView2 notes window with Toast UI editor (WYSIWYG markdown, task lists, Prism code highlighting, formatted copy/paste). Notes as .md files under StateDir/notes (project subfolders). Opened from popup header button, project cards, tray menu and Ctrl+Alt+N.",
+  "displayId": "T-018",
+  "id": "T-018",
+  "order": 90,
+  "phase": "next",
+  "status": "complete",
+  "title": "Notes: markdown notebook, general and per project",
+  "type": "feature"
+}

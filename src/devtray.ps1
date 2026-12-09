@@ -47,6 +47,7 @@ function Initialize-DevTray {
             }
         }
         [void]$m.Items.Add('-')
+        [void](& $item 'Notities...' $null { Show-DevNotes })
         [void](& $item 'SSH-servers...' $null { & $script:Gui.Ssh })
         $auto = & $item 'Met Windows opstarten' $null { & $script:Gui.Autostart } (Test-Path (Get-DevStartupLink))
         $auto.Enabled = [bool]$env:DEVMENU_EXE
