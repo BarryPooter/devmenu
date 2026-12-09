@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "Maurice's PR #1 (merged): devssh.ps1 with a server overview behind the SSH-servers button, Ctrl+Shift+S and the tray menu; servers from AWS and ~/.ssh/config grouped per environment; ssh via Windows or WSL (SshHost in window.json); ssh-sync can write to Windows or WSL (-Target win|wsl). Not yet released.",
+  "displayId": "T-014",
+  "id": "T-014",
+  "order": 50,
+  "phase": "next",
+  "status": "complete",
+  "title": "SSH screen with search, environment groups and Windows/WSL connect",
+  "type": "feature"
+}
