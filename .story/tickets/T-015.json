@@ -1,12 +1,13 @@
 {
   "blockedBy": [],
-  "completedDate": null,
+  "completedDate": "2026-12-09",
   "createdDate": "2026-12-09",
   "description": "Build and publish 1.03.00 so the SSH screen reaches users through the updater. Check the screen in the in-process harness first (no synthetic clicks) and verify the release asset ProductVersion equals the tag.",
+  "displayId": "T-015",
   "id": "T-015",
   "order": 60,
   "phase": "next",
-  "status": "open",
+  "status": "complete",
   "title": "Release 1.03.00 with the SSH screen",
   "type": "chore"
 }
