@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "Groups start in order (wait for main port) and stop in reverse; search field; parallel HTTP health check; Docker overview with prune of stopped containers only; project copy/paste in the editor.",
+  "displayId": "T-005",
+  "id": "T-005",
+  "order": 20,
+  "phase": "v1-01",
+  "status": "complete",
+  "title": "Groups, search, health check and Docker overview",
+  "type": "feature"
+}

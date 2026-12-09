@@ -1,0 +1,12 @@
+{
+  "blockedBy": [],
+  "completedDate": null,
+  "createdDate": "2026-12-09",
+  "description": "Move libtest.ps1, updtest.ps1, feat-shot.ps1 and realshot.ps1 from the scratch folder into tests/ with paths relative to the repo and their own temporary DEVMENU_HOME. libtest must not read the user's real config; updtest must build or stamp its own exe instead of assuming dist/ has a given version. Document how to run them in CLAUDE.md (replaces 'no test suite yet').",
+  "id": "T-008",
+  "order": 10,
+  "phase": "quality",
+  "status": "open",
+  "title": "Move test harnesses into the repo",
+  "type": "task"
+}

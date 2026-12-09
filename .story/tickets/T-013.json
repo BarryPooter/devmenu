@@ -1,0 +1,12 @@
+{
+  "blockedBy": [],
+  "completedDate": null,
+  "createdDate": "2026-12-09",
+  "description": "Add a 'Controleren op updates' item to the tray menu that runs the same manual check as a click on the version label and shows the result as a notification (exe only).",
+  "id": "T-013",
+  "order": 40,
+  "phase": "next",
+  "status": "open",
+  "title": "Check for updates from the tray menu",
+  "type": "task"
+}

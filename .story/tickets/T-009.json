@@ -1,0 +1,15 @@
+{
+  "blockedBy": [
+    "T-008"
+  ],
+  "completedDate": null,
+  "createdDate": "2026-12-09",
+  "description": "Add a workflow job on push/PR that runs tests/libtest.ps1 and tests/updtest.ps1 with pwsh on windows-latest. GUI harnesses (feat-shot, realshot) stay local: they need a desktop session.",
+  "displayId": "T-009",
+  "id": "T-009",
+  "order": 20,
+  "phase": "quality",
+  "status": "open",
+  "title": "Run non-GUI tests in GitHub Actions",
+  "type": "task"
+}

@@ -1,0 +1,12 @@
+{
+  "blockedBy": [],
+  "completedDate": null,
+  "createdDate": "2026-12-09",
+  "description": "The release run warns that actions/checkout@v4 targets the deprecated Node.js 20. Move to the current major and confirm a test build via workflow_dispatch.",
+  "id": "T-012",
+  "order": 30,
+  "phase": "next",
+  "status": "open",
+  "title": "Update actions/checkout in the release workflow",
+  "type": "chore"
+}

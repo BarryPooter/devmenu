@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "Git status, fetch / fast-forward pull, clean & restart for .NET, incognito, VS Code / Rider and a storybloq ticket badge per project, all read in a background runspace.",
+  "displayId": "T-003",
+  "id": "T-003",
+  "order": 30,
+  "phase": "v1-00",
+  "status": "complete",
+  "title": "Work functions per project",
+  "type": "feature"
+}

@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "Editor behind the pencil: add, edit, reorder, delete projects. Validation refuses data-deleting stop commands (down -v, ddev delete, migrate:fresh, db:wipe, rm -r); the psd1 writer round-trips byte-identical.",
+  "displayId": "T-002",
+  "id": "T-002",
+  "order": 20,
+  "phase": "v1-00",
+  "status": "complete",
+  "title": "Project editor with safe validation",
+  "type": "feature"
+}

@@ -1,0 +1,37 @@
+{
+  "blockers": [],
+  "date": "2026-12-09",
+  "phases": [
+    {
+      "description": "Repo, portable exe launcher, project editor, ssh-sync and Maurice's work functions (released as 1.00.00).",
+      "id": "v1-00",
+      "label": "1.00",
+      "name": "Foundation"
+    },
+    {
+      "description": "Tray icon and autostart, notifications, search, groups, HTTP health check, Docker overview, project copy/paste (1.01.00).",
+      "id": "v1-01",
+      "label": "1.01",
+      "name": "Tray and groups"
+    },
+    {
+      "description": "Per-monitor DPI, group tabs, self-updater, public repo, smooth label text and version label (1.02.00, 1.02.01).",
+      "id": "v1-02",
+      "label": "1.02",
+      "name": "Sharp text and updates"
+    },
+    {
+      "description": "Bring the scratch test harnesses into the repo and run the non-GUI tests in CI.",
+      "id": "quality",
+      "label": "QUALITY",
+      "name": "Quality"
+    },
+    {
+      "description": "Verification on the real machine and small improvements.",
+      "id": "next",
+      "label": "NEXT",
+      "name": "Next"
+    }
+  ],
+  "title": "devmenu"
+}

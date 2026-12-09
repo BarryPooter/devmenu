@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "Application.Run with hide on Esc/X, tray menu with projects and groups, Startup shortcut for autostart (exe only), notifications on start/stop/crash with a log hint.",
+  "displayId": "T-004",
+  "id": "T-004",
+  "order": 10,
+  "phase": "v1-01",
+  "status": "complete",
+  "title": "Tray, autostart and notifications",
+  "type": "feature"
+}

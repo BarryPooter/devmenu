@@ -1,0 +1,12 @@
+{
+  "blockedBy": [],
+  "completedDate": null,
+  "createdDate": "2026-12-09",
+  "description": "On the installed 1.02.00 exe: click the version label, confirm the Bijwerken naar 1.02.01 button, install, and check the restarted exe reports 1.02.01 and the .old file is removed on the next start. Manual check by the user.",
+  "id": "T-010",
+  "order": 10,
+  "phase": "next",
+  "status": "open",
+  "title": "Verify updater end-to-end from 1.02.00 to 1.02.01",
+  "type": "chore"
+}

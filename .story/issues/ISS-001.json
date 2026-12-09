@@ -1,0 +1,19 @@
+{
+  "components": [
+    "tests"
+  ],
+  "discoveredDate": "2026-12-09",
+  "displayId": "ISS-001",
+  "id": "ISS-001",
+  "impact": "The check copies the user's real projects.psd1 and expects no groups; it fails now that the user has groups, so the suite reports a false failure.",
+  "location": [],
+  "phase": "quality",
+  "relatedTickets": [
+    "T-008"
+  ],
+  "resolution": null,
+  "resolvedDate": null,
+  "severity": "low",
+  "status": "open",
+  "title": "libtest 'no groups' check reads the real user config"
+}

@@ -1,0 +1,12 @@
+{
+  "blockedBy": [],
+  "completedDate": null,
+  "createdDate": "2026-12-09",
+  "description": "Confirm on the laptop (125%) and the main screen (100%) that text is sharp and that dragging the window between monitors rebuilds it at the right size. Manual check by the user.",
+  "id": "T-011",
+  "order": 20,
+  "phase": "next",
+  "status": "open",
+  "title": "Verify sharp text and monitor drag on the real screens",
+  "type": "chore"
+}

@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "PerMonitorV2, sizes scaled by monitor DPI, pixel fonts, DpiChanged cancelled with rebuild after drag. KmLabel (GDI+ ClearType) replaces plain labels, which rendered Inter without anti-aliasing at 100%.",
+  "displayId": "T-006",
+  "id": "T-006",
+  "order": 10,
+  "phase": "v1-02",
+  "status": "complete",
+  "title": "Per-monitor DPI and smooth text",
+  "type": "feature"
+}

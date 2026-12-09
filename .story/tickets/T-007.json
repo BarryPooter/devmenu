@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "Tabs All + one per group with group start/stop; Groups submenu on cards. Updater checks releases/latest of the public repo every 6 h or on a click on the version label, verifies sha256 and ProductVersion, swaps exe -> .old and restarts.",
+  "displayId": "T-007",
+  "id": "T-007",
+  "order": 20,
+  "phase": "v1-02",
+  "status": "complete",
+  "title": "Group tabs and self-updater",
+  "type": "feature"
+}

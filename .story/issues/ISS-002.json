@@ -1,0 +1,19 @@
+{
+  "components": [
+    "tests"
+  ],
+  "discoveredDate": "2026-12-09",
+  "displayId": "ISS-002",
+  "id": "ISS-002",
+  "impact": "After building any other version the install test fails its version check and the fake API loop keeps the run hanging until killed.",
+  "location": [],
+  "phase": "quality",
+  "relatedTickets": [
+    "T-008"
+  ],
+  "resolution": null,
+  "resolvedDate": null,
+  "severity": "medium",
+  "status": "open",
+  "title": "updtest assumes dist/devmenu.exe is version 1.02.00"
+}

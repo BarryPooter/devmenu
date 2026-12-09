@@ -1,2 +1,5 @@
 dist/
 *.bak-*
+.story/snapshots/
+.story/sessions/
+.story/status.json

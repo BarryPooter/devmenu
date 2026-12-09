@@ -1,0 +1,13 @@
+{
+  "blockedBy": [],
+  "completedDate": "2026-12-09",
+  "createdDate": "2026-12-09",
+  "description": "C# 5 launcher (DevmenuLauncher.cs) embeds all scripts, extracts them per build to %LOCALAPPDATA%\\devmenu\\app\\<version>-<hash>\\ and starts pwsh. build.ps1 compiles with the .NET Framework csc.exe and parses every script; release.yml attaches the exe to a GitHub release.",
+  "displayId": "T-001",
+  "id": "T-001",
+  "order": 10,
+  "phase": "v1-00",
+  "status": "complete",
+  "title": "Portable exe with embedded scripts",
+  "type": "feature"
+}
