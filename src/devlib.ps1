@@ -425,9 +425,15 @@ function Format-DevPortOwner($U) {
     elseif ($pidTxt) { "$($U.Name) ($pidTxt)" } else { $U.Name }
 }
 
-# Dutch prompt for a conflict: @{ Text; Choice; Stop } with Choice the label of the "go" button ("X stoppen en
-# P starten", or "Toch starten" when only unknown processes hold the ports) and Stop the projects to stop first.
-# $null without a conflict.
+# An unknown port owner the devmenu may end: a known PID, not System/Idle and not the WSL port relay
+# (ending wslrelay breaks localhost for all of WSL without stopping the process behind it).
+function Test-DevPortOwnerStoppable($U) {
+    $U.ProcessId -gt 4 -and $U.ProcessId -ne $PID -and $U.Name -and $U.Name -notmatch '^(wslrelay|System$|Idle$)'
+}
+
+# Dutch prompt for a conflict: @{ Text; Choice; Stop; Kill; Ports }. Choice is the label of the "go" button
+# ("X en node.exe (PID 1) stoppen en P starten", or "Toch starten" when nothing can be stopped), Stop the projects
+# and Kill the unknown processes (@{ ProcessId; Name }) to end first, Ports the ports to wait for. $null without a conflict.
 function Format-DevPortConflict($P, $Conflict) {
     $holders = @($Conflict.Projects); $unknown = @($Conflict.Unknown)
     if (-not $holders.Count -and -not $unknown.Count) { return $null }
@@ -439,14 +445,34 @@ function Format-DevPortConflict($P, $Conflict) {
     } elseif ($holders.Count) {
         $lines += "$($P.Label) gebruikt poorten die nu in gebruik zijn: $(Join-DevNl @($holders | ForEach-Object { "$(& $portTxt $_.Ports) door $($_.Project.Label)" }))."
     }
+    $kill = [ordered]@{}   # "pid" -> @{ ProcessId; Name; Ports }
     foreach ($u in $unknown) {
-        $lines += if ($holders.Count) { "Poort $($u.Port) is ook bezet door $(Format-DevPortOwner $u). Dat proces hoort bij geen project en blijft draaien." }
-                  else { "$($P.Label) gebruikt poort $($u.Port), die nu bezet is door $(Format-DevPortOwner $u). Dat proces hoort bij geen project." }
+        $ok = Test-DevPortOwnerStoppable $u
+        $tail = if ($ok) { 'Dat proces hoort bij geen project.' } else { 'Dat proces hoort bij geen project en het devmenu kan het niet stoppen.' }
+        $lines += if ($holders.Count) { "Poort $($u.Port) is ook bezet door $(Format-DevPortOwner $u). $tail" }
+                  else { "$($P.Label) gebruikt poort $($u.Port), die nu bezet is door $(Format-DevPortOwner $u). $tail" }
+        if ($ok) {
+            $id = "$($u.ProcessId)"   # string key: an int would index the ordered dictionary by position
+            if (-not $kill.Contains($id)) { $kill[$id] = @{ ProcessId = [int]$u.ProcessId; Name = $u.Name; Ports = [Collections.Generic.List[int]]::new() } }
+            $kill[$id].Ports.Add([int]$u.Port)
+        }
     }
     $lines += 'Wat wil je doen?'
-    $choice = if ($holders.Count) { "$(Join-DevNl @($holders | ForEach-Object { $_.Project.Label })) stoppen en $($P.Label) starten" } else { 'Toch starten' }
+    $kills = @($kill.Values)
+    $names = @($holders | ForEach-Object { $_.Project.Label }) + @($kills | ForEach-Object { "$($_.Name) (PID $($_.ProcessId))" })
+    $choice = if ($names.Count) { "$(Join-DevNl $names) stoppen en $($P.Label) starten" } else { 'Toch starten' }
     @{ Text = ($lines -join ' '); Choice = $choice; Stop = @($holders | ForEach-Object { $_.Project })
-       Ports = @($holders | ForEach-Object { $_.Ports } | Sort-Object -Unique) }
+       Kill = @($kills | ForEach-Object { @{ ProcessId = $_.ProcessId; Name = $_.Name } })
+       Ports = @(@($holders | ForEach-Object { $_.Ports }) + @($kills | ForEach-Object { $_.Ports }) | Sort-Object -Unique) }
+}
+
+# Ends the unknown port owners from Format-DevPortConflict. Skips a PID that now belongs to another program.
+function Stop-DevPortOwners($Kill) {
+    foreach ($k in @($Kill)) {
+        $proc = Get-Process -Id $k.ProcessId -ErrorAction SilentlyContinue
+        if (-not $proc -or ($k.Name -notin "$($proc.ProcessName).exe", $proc.ProcessName)) { continue }
+        Stop-Process -Id $k.ProcessId -Force -ErrorAction Stop
+    }
 }
 
 # Waits until none of $Ports answers any more. $true when they are free within $TimeoutSec.

@@ -32,7 +32,7 @@ function Get-SshSyncLast { if (Test-Path $SshSyncLog) { (Get-Content $SshSyncLog
 
 # ======================= terminal menu =======================
 
-# Ports of $P taken by another project (or an unknown process): ask first, stop those projects and wait until
+# Ports of $P taken by another project (or an unknown process): ask first, stop those projects/processes and wait until
 # the ports are free. $true = start $P.
 function Confirm-DevCliPortConflict($P) {
     $f = Format-DevPortConflict $P (Find-DevPortConflicts $P)
@@ -41,6 +41,7 @@ function Confirm-DevCliPortConflict($P) {
     $a = Read-Host "[j] $($f.Choice)  [n] Annuleren"
     if ($a -notin 'j', 'ja', 'y') { Write-Host 'Geannuleerd.'; return $false }
     foreach ($q in $f.Stop) { Invoke-Launcher $q.Key stop | Out-Host }
+    try { Stop-DevPortOwners $f.Kill } catch { Write-Host "Stoppen mislukt: $($_.Exception.Message) $($P.Label) is niet gestart." -ForegroundColor Red; return $false }
     if ($f.Ports.Count) {
         Write-Host "Wachten tot poort $(Join-DevNl $f.Ports) vrij is..."
         if (-not (Wait-DevPortsFree $f.Ports 60)) {

@@ -308,7 +308,7 @@ function Show-DevPortConflict($owner, $F) {
 function New-DevPortConflictDialog($F) {
     $sz = { param($n) [int]($n * $script:Zoom) }
     $pad = & $sz 24; $gap = & $sz 10
-    $go = New-KmButton $F.Choice ([string][char]0xE768) $(if ($F.Stop.Count) { 'danger' } else { 'primary' }) { $d = $args[0].FindForm(); $d.Tag = $true; $d.Close() }
+    $go = New-KmButton $F.Choice ([string][char]0xE768) $(if ($F.Stop.Count -or $F.Kill.Count) { 'danger' } else { 'primary' }) { $d = $args[0].FindForm(); $d.Tag = $true; $d.Close() }
     $cancel = New-KmButton 'Annuleren' '' 'secondary' { $args[0].FindForm().Close() } 'Niets stoppen of starten (Esc)'
     $w = [Math]::Max((& $sz 560), $go.Width + $cancel.Width + $gap + 2 * $pad)
     $dlg = New-KmDialog $w (& $sz 200)
@@ -625,12 +625,12 @@ public struct PT { public int X; public int Y; }
             try { $f = Format-DevPortConflict $p (Find-DevPortConflicts $p $state.Status) } catch { $f = $null } finally { $form.Cursor = 'Default' }
             if ($f) {
                 if (-not (Show-DevPortConflict $form $f)) { return }
-                if ($f.Stop.Count) { & $switchAction $Key $f; return }
+                if ($f.Stop.Count -or $f.Kill.Count) { & $switchAction $Key $f; return }
             }
         }
         & $launchAction $Key $running
     }
-    # Stops the projects that hold the ports, waits until the ports are free and then starts $Key.
+    # Stops the projects and ends the unknown processes that hold the ports, waits until the ports are free and then starts $Key.
     # Runs in a background runspace; the card shows "starten..." meanwhile.
     $switchAction = {
         param([string]$Key, $F)
@@ -643,11 +643,12 @@ public struct PT { public int X; public int Y; }
         $state.Pending[$Key] = @{ Since = Get-Date; WasRunning = $false }; & $render $Key
         $ps = [PowerShell]::Create()
         [void]$ps.AddScript({
-            param($lib, $keys, $ports)
+            param($lib, $keys, $kill, $ports)
             . $lib
             foreach ($k in $keys) { [void](Stop-DevProject (Get-DevProject $k)) }
+            Stop-DevPortOwners $kill
             Wait-DevPortsFree $ports 60
-        }).AddArgument((Join-Path $script:DevRoot 'devlib.ps1')).AddArgument([string[]]@($F.Stop | ForEach-Object { $_.Key })).AddArgument([int[]]@($F.Ports))
+        }).AddArgument((Join-Path $script:DevRoot 'devlib.ps1')).AddArgument([string[]]@($F.Stop | ForEach-Object { $_.Key })).AddArgument(@($F.Kill)).AddArgument([int[]]@($F.Ports))
         $sw = @{ Key = $Key; F = $F; Job = $ps; Handle = $ps.BeginInvoke() }
         $timer = [Windows.Forms.Timer]@{ Interval = 500; Tag = $sw }
         $timer.Add_Tick({

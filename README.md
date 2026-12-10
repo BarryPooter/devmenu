@@ -47,7 +47,7 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
   - Nodig: de Microsoft Edge WebView2 Runtime (zit standaard in Windows 11). De notitiepagina laadt niets van internet.
 - **Zoeken**: met `/` of `Ctrl+K` filter je op naam, key of branch. `Enter` start of stopt de eerste treffer.
 - **Toetsen**: `1`-`9` starten of stoppen een project.
-- **Poort al in gebruik**: start je een project waarvan de poorten bezet zijn door een ander project, dan vraagt het devmenu wat je wilt: dat project stoppen en dit project starten, of annuleren. Na het stoppen wacht het tot de poorten vrij zijn (maximaal 60 seconden). Is een poort bezet door een proces dat bij geen project hoort, dan zie je de naam van dat proces en kies je tussen toch starten en annuleren. Dit werkt ook in het terminalmenu.
+- **Poort al in gebruik**: start je een project waarvan de poorten bezet zijn door een ander project, dan vraagt het devmenu wat je wilt: dat project stoppen en dit project starten, of annuleren. Na het stoppen wacht het tot de poorten vrij zijn (maximaal 60 seconden). Is een poort bezet door een proces dat bij geen project hoort, dan zie je de naam en de PID van dat proces en kies je tussen dat proces stoppen en dit project starten, of annuleren. Dit werkt ook in het terminalmenu.
 - **Docker-overzicht**: klik op **Docker actief** in de kop. Je ziet:
   - de containers en het schijfgebruik van Docker Desktop en WSL;
   - een knop die alleen gestopte containers opruimt. Volumes, images en databases blijven staan.
