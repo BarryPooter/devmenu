@@ -292,6 +292,39 @@ function New-KmSegment([int]$x, [int]$y, [int]$w, [int]$h, $options, [scriptbloc
     $seg
 }
 
+# ======================= port conflict =======================
+
+# Asks what to do when the ports of a project are taken. $F comes from Format-DevPortConflict.
+# Returns $true for the go button ("X stoppen en Y starten" or "Toch starten"); Esc and Annuleren return $false.
+function Show-DevPortConflict($owner, $F) {
+    $dlg = New-DevPortConflictDialog $F
+    if ($owner -and $owner.Visible) { [void]$dlg.ShowDialog($owner) }
+    else { $dlg.StartPosition = 'CenterScreen'; $dlg.TopMost = $true; [void]$dlg.ShowDialog() }   # started from the tray
+    $ok = [bool]$dlg.Tag
+    $dlg.Dispose()
+    $ok
+}
+
+function New-DevPortConflictDialog($F) {
+    $sz = { param($n) [int]($n * $script:Zoom) }
+    $pad = & $sz 24; $gap = & $sz 10
+    $go = New-KmButton $F.Choice ([string][char]0xE768) $(if ($F.Stop.Count) { 'danger' } else { 'primary' }) { $d = $args[0].FindForm(); $d.Tag = $true; $d.Close() }
+    $cancel = New-KmButton 'Annuleren' '' 'secondary' { $args[0].FindForm().Close() } 'Niets stoppen of starten (Esc)'
+    $w = [Math]::Max((& $sz 560), $go.Width + $cancel.Width + $gap + 2 * $pad)
+    $dlg = New-KmDialog $w (& $sz 200)
+    $dlg.Tag = $false
+    Register-KmColor $dlg 'BackColor' 'surface'
+    $title = New-KmLabel 'Poort al in gebruik' $pad (& $sz 18) 13 'text' 'Bold'
+    $text = New-KmLabel $F.Text ($pad + 2) (& $sz 56) 9.5 'text'
+    $text.MaximumSize = [Drawing.Size]::new($w - 2 * $pad, 0)
+    $btnY = $text.Top + $text.GetPreferredSize([Drawing.Size]::new($w - 2 * $pad, 0)).Height + (& $sz 22)
+    $go.Location = [Drawing.Point]::new($w - $pad - $go.Width, $btnY)
+    $cancel.Location = [Drawing.Point]::new($go.Left - $gap - $cancel.Width, $btnY)
+    $dlg.Height = $btnY + $go.Height + $pad
+    $dlg.Controls.AddRange(@($title, $text, $cancel, $go))
+    $dlg
+}
+
 # ======================= theme picker =======================
 
 function Show-KmThemePicker($owner, [scriptblock]$onTheme, [scriptblock]$onSize) {
@@ -440,7 +473,7 @@ public struct PT { public int X; public int Y; }
                                    Font = (Get-KmFont 9 -Control); KeyPreview = $true; ShowInTaskbar = $true; AutoScaleMode = 'None' }
     Set-DoubleBuffer $form
     Register-KmColor $form 'BackColor' 'bg'
-    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; MemHist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false; Quit = $false; StartedAt = @{}; Tab = ''; TabGroup = $null; DpiMoved = $false; Moving = $false
+    $state = @{ Cards = @{}; Status = @{}; Prev = @{}; Hist = @{}; MemHist = @{}; Pending = @{}; Expanded = @{}; Offsets = @{}; Job = $null; Handle = $null; Rebuild = $false; Quit = $false; StartedAt = @{}; Switching = @{}; Tab = ''; TabGroup = $null; DpiMoved = $false; Moving = $false
                 Work = @{}; WorkJob = $null; WorkHandle = $null; WorkAt = [datetime]::MinValue; TicketsAt = [datetime]::MinValue }
     $editors = Get-DevEditors
     $drag = { if ($_.Button -eq 'Left') { [void][DevWin]::ReleaseCapture(); [void][DevWin]::SendMessage($form.Handle, 0xA1, 2, 0) } }
@@ -574,14 +607,65 @@ public struct PT { public int X; public int Y; }
                                               Padding = [Windows.Forms.Padding]::new((& $sz 20), (& $sz 14), 0, 0); BackColor = [Drawing.Color]::Transparent }
     Set-DoubleBuffer $body
 
+    $launchAction = {
+        param([string]$Key, [bool]$Running)
+        Invoke-Launcher $Key $(if ($Running) { 'stop' } else { 'start' }) -Background
+        $state.Pending[$Key] = @{ Since = Get-Date; WasRunning = $Running }
+        if ($Running) { $state.StartedAt.Remove($Key) } else { $state.StartedAt[$Key] = Get-Date }   # hang check after 60 s
+        & $render $Key
+    }
     $toggleAction = {
         param([string]$Key)
-        if ($state.Pending[$Key]) { return }
-        $running = $state.Status[$Key] -and $state.Status[$Key].Running
-        Invoke-Launcher $Key $(if ($running) { 'stop' } else { 'start' }) -Background
-        $state.Pending[$Key] = @{ Since = Get-Date; WasRunning = [bool]$running }
-        if ($running) { $state.StartedAt.Remove($Key) } else { $state.StartedAt[$Key] = Get-Date }   # hang check after 60 s
-        & $render $Key
+        if ($state.Pending[$Key] -or $state.Switching[$Key]) { return }
+        $running = [bool]($state.Status[$Key] -and $state.Status[$Key].Running)
+        if (-not $running) {
+            # Ports taken by another project (or an unknown process): ask first.
+            $p = $projects | Where-Object Key -eq $Key | Select-Object -First 1
+            $form.Cursor = 'WaitCursor'
+            try { $f = Format-DevPortConflict $p (Find-DevPortConflicts $p $state.Status) } catch { $f = $null } finally { $form.Cursor = 'Default' }
+            if ($f) {
+                if (-not (Show-DevPortConflict $form $f)) { return }
+                if ($f.Stop.Count) { & $switchAction $Key $f; return }
+            }
+        }
+        & $launchAction $Key $running
+    }
+    # Stops the projects that hold the ports, waits until the ports are free and then starts $Key.
+    # Runs in a background runspace; the card shows "starten..." meanwhile.
+    $switchAction = {
+        param([string]$Key, $F)
+        $state.Switching[$Key] = $true
+        foreach ($q in $F.Stop) {
+            $state.StartedAt.Remove($q.Key)
+            if ($state.Status[$q.Key] -and $state.Status[$q.Key].Running) { $state.Pending[$q.Key] = @{ Since = Get-Date; WasRunning = $true } }
+            if ($state.Cards[$q.Key]) { & $render $q.Key }
+        }
+        $state.Pending[$Key] = @{ Since = Get-Date; WasRunning = $false }; & $render $Key
+        $ps = [PowerShell]::Create()
+        [void]$ps.AddScript({
+            param($lib, $keys, $ports)
+            . $lib
+            foreach ($k in $keys) { [void](Stop-DevProject (Get-DevProject $k)) }
+            Wait-DevPortsFree $ports 60
+        }).AddArgument((Join-Path $script:DevRoot 'devlib.ps1')).AddArgument([string[]]@($F.Stop | ForEach-Object { $_.Key })).AddArgument([int[]]@($F.Ports))
+        $sw = @{ Key = $Key; F = $F; Job = $ps; Handle = $ps.BeginInvoke() }
+        $timer = [Windows.Forms.Timer]@{ Interval = 500; Tag = $sw }
+        $timer.Add_Tick({
+            $sw = $this.Tag
+            if (-not $sw.Handle.IsCompleted) { return }
+            $this.Stop(); $this.Dispose()
+            $ok = $false; $err = $null
+            try { $ok = [bool](@($sw.Job.EndInvoke($sw.Handle)) | Select-Object -Last 1) } catch { $err = $_.Exception.Message }
+            $sw.Job.Dispose()
+            $state.Switching.Remove($sw.Key); $state.Pending.Remove($sw.Key)
+            if (-not $state.Cards[$sw.Key]) { return }   # window rebuilt meanwhile
+            if ($ok) { & $launchAction $sw.Key $false; return }
+            & $render $sw.Key
+            $p = $projects | Where-Object Key -eq $sw.Key | Select-Object -First 1
+            $text = if ($err) { "Stoppen mislukt: $err" } else { "Poort $(Join-DevNl $sw.F.Ports) is na 60 seconden nog in gebruik." }
+            [void][Windows.Forms.MessageBox]::Show($form, "$text $($p.Label) is niet gestart.", 'Poort in gebruik', 'OK', 'Warning')
+        })
+        $timer.Start()
     }
     # A group is "up" when all its members run; the button then stops the group (in reverse order).
     $groupUp = { param($G) $m = @($G.Members); $m.Count -gt 0 -and -not ($m | Where-Object { -not ($state.Status[$_] -and $state.Status[$_].Running) }) }
