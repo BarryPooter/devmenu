@@ -303,7 +303,7 @@ function Get-DevWslStats($Projects, $DockerStats = $null) {
     $res
 }
 
-# Returns @{ State = up|partial|down; Detail = text }
+# Returns @{ State = up|partial|down; Running; Procs; PortsUp; Detail = text }
 function Get-DevStatus($P, $Docker = $null) {
     $procs = @(Get-DevLiveProcs $P.Key)
     $portsUp = @($P.Ports | Where-Object { Test-DevPort $_ })
@@ -325,13 +325,164 @@ function Get-DevStatus($P, $Docker = $null) {
     # Non-DDEV project with an open port but no process of ours: someone else holds the port
     # (another project, or a leftover that Start will clean up).
     if ($P.Docker -notlike 'ddev:*' -and $procs.Count -eq 0 -and $portsUp.Count -gt 0) {
-        return @{ State = 'partial'; Running = $false; Procs = @(); Detail = "poort $($portsUp -join ',') bezet zonder eigen proces" }
+        return @{ State = 'partial'; Running = $false; Procs = @(); PortsUp = $portsUp; Detail = "poort $($portsUp -join ',') bezet zonder eigen proces" }
     }
     $state = if (-not $anyUp) { 'down' }
              elseif ($portsAll -and ($dockerOk -ne $false) -and ($P.Ports.Count -or $dockerOk)) { 'up' }
              else { 'partial' }
     # Running: something of ours is up (own process tree or the project's containers).
-    @{ State = $state; Running = ($procs.Count -gt 0 -or [bool]$dockerOk); Procs = $procs; Detail = ($parts -join ', '); Http = $null }
+    @{ State = $state; Running = ($procs.Count -gt 0 -or [bool]$dockerOk); Procs = $procs; PortsUp = $portsUp; Detail = ($parts -join ', '); Http = $null }
+}
+
+# ---------- port conflicts ----------
+
+# Busy ports among $Ports as @{ Port; ProcessId; Name; CommandLine }. The quick listener table finds the busy
+# Windows ports; only those go through the slow owner lookup. A port that answers without a Windows listener
+# (a WSL process in mirrored mode) gets ProcessId 0 and no name. $Answering: ports known to answer (the
+# popup's last status), which saves a connect test per free port; $null = test them here.
+function Get-DevPortListeners([int[]]$Ports, [int[]]$Answering = $null) {
+    $active = @([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port)
+    $winBusy = @($Ports | Where-Object { $_ -in $active })
+    $found = if ($winBusy.Count) { @(Get-DevPortOwners @{ Ports = $winBusy }) } else { @() }
+    $found
+    foreach ($port in $Ports) {
+        if ($port -in @($found.Port)) { continue }
+        $busy = if ($null -ne $Answering) { $port -in $Answering } else { Test-DevPort $port }
+        if ($busy) { [pscustomobject]@{ Port = $port; ProcessId = 0; Name = ''; CommandLine = '' } }
+    }
+}
+
+# Who holds the ports $P needs. $Status: key -> Get-DevStatus result (only Running and Procs are used);
+# $Listeners: the busy ports of $P (Get-DevPortListeners). Pure, so it can be tested with made-up data.
+# Returns @{ Projects = @(@{ Project; Ports }); Unknown = @(@{ Port; ProcessId; Name }) }.
+function Get-DevPortConflicts($P, $Projects, [hashtable]$Status, $Listeners) {
+    $others = @($Projects | Where-Object { $_.Key -ne $P.Key })
+    $own = { param($q) $s = $Status[$q.Key]; [bool]($s -and @($s.Procs).Count) }
+    $run = { param($q) $s = $Status[$q.Key]; [bool]($s -and $s.Running) }
+    $inDir = { param($q, $l) $q.Host -eq 'win' -and $q.Dir -and $l.CommandLine -and $l.CommandLine -like "*$($q.Dir)*" }
+    $held = [ordered]@{}
+    $add = { param($q, [int]$port)
+        if (-not $held.Contains($q.Key)) { $held[$q.Key] = [Collections.Generic.List[int]]::new() }
+        if (-not $held[$q.Key].Contains($port)) { $held[$q.Key].Add($port) } }
+    $unknown = [Collections.Generic.List[object]]::new()
+    foreach ($port in @($P.Ports | ForEach-Object { [int]$_ } | Select-Object -Unique)) {
+        $cands = @($others | Where-Object { @($_.Ports | ForEach-Object { [int]$_ }) -contains $port })
+        $ls = @($Listeners | Where-Object { [int]$_.Port -eq $port })
+        if (-not $ls.Count) {
+            # Free right now: only a project that is still starting (own processes, port not up yet) claims it.
+            foreach ($q in $cands) { if (& $own $q) { & $add $q $port } }
+            continue
+        }
+        foreach ($l in $ls) {
+            # Projects can share a folder (and so a compose project): narrow by command line, then prefer the
+            # project with its own processes over one that only looks running because of shared containers.
+            $byDir = @($cands | Where-Object { & $inDir $_ $l })
+            $pool = if ($byDir.Count) { $byDir } else { $cands }
+            $pick = @($pool | Where-Object { & $own $_ })
+            if (-not $pick.Count) { $pick = @($pool | Where-Object { & $run $_ }) }
+            if (-not $pick.Count) { $pick = $byDir }   # a leftover of a project that is not running
+            if ($pick.Count) { foreach ($q in $pick) { & $add $q $port }; continue }
+            if (& $inDir $P $l) { continue }           # our own leftover: Start-DevProject cleans it up
+            if (-not @($unknown | Where-Object { $_.Port -eq $port -and $_.ProcessId -eq [int]$l.ProcessId }).Count) {
+                $unknown.Add(@{ Port = $port; ProcessId = [int]$l.ProcessId; Name = "$($l.Name)" })
+            }
+        }
+    }
+    @{ Projects = @(foreach ($k in $held.Keys) { @{ Project = ($others | Where-Object Key -eq $k | Select-Object -First 1); Ports = @($held[$k]) } })
+       Unknown = @($unknown) }
+}
+
+# Live variant for the terminal menu and the popup. $Status may hold statuses already known (the popup's);
+# missing ones are looked up for the projects that share a port with $P. With the popup's status of $P its
+# PortsUp is used instead of connect tests, so a click stays quick.
+function Find-DevPortConflicts($P, [hashtable]$Status = @{}) {
+    $ports = @($P.Ports | ForEach-Object { [int]$_ })
+    if (-not $ports.Count) { return @{ Projects = @(); Unknown = @() } }
+    $all = @(Get-DevProjects)
+    $st = @{} + $Status
+    $docker = $null
+    foreach ($q in $all) {
+        if ($q.Key -eq $P.Key -or $st.ContainsKey($q.Key)) { continue }
+        if (-not @($q.Ports | Where-Object { [int]$_ -in $ports }).Count) { continue }
+        if (-not $docker -and $q.Docker -ne 'none') { $docker = Get-DevDockerSnapshot }
+        $st[$q.Key] = Get-DevStatus $q $docker
+    }
+    $answering = $null   # (no if-expression: an empty array would unroll to $null)
+    if ($st[$P.Key] -and $null -ne $st[$P.Key].PortsUp) { $answering = [int[]]@($st[$P.Key].PortsUp) }
+    Get-DevPortConflicts $P $all $st @(Get-DevPortListeners $ports $answering)
+}
+
+# "a", "a en b", "a, b en c"
+function Join-DevNl($Items) {
+    $i = @($Items)
+    if ($i.Count -le 1) { "$($i -join '')" } else { ($i[0..($i.Count - 2)] -join ', ') + " en $($i[-1])" }
+}
+
+function Format-DevPortOwner($U) {
+    if (-not $U.Name) { return 'een onbekend proces' }
+    $pidTxt = if ($U.ProcessId) { "PID $($U.ProcessId)" }
+    if ($U.Name -match '^wslrelay') { "een proces in WSL ($((@($U.Name, $pidTxt) | Where-Object { $_ }) -join ', '))" }
+    elseif ($pidTxt) { "$($U.Name) ($pidTxt)" } else { $U.Name }
+}
+
+# An unknown port owner the devmenu may end: a known PID, not System/Idle and not the WSL port relay
+# (ending wslrelay breaks localhost for all of WSL without stopping the process behind it).
+function Test-DevPortOwnerStoppable($U) {
+    $U.ProcessId -gt 4 -and $U.ProcessId -ne $PID -and $U.Name -and $U.Name -notmatch '^(wslrelay|System$|Idle$)'
+}
+
+# Dutch prompt for a conflict: @{ Text; Choice; Stop; Kill; Ports }. Choice is the label of the "go" button
+# ("X en node.exe (PID 1) stoppen en P starten", or "Toch starten" when nothing can be stopped), Stop the projects
+# and Kill the unknown processes (@{ ProcessId; Name }) to end first, Ports the ports to wait for. $null without a conflict.
+function Format-DevPortConflict($P, $Conflict) {
+    $holders = @($Conflict.Projects); $unknown = @($Conflict.Unknown)
+    if (-not $holders.Count -and -not $unknown.Count) { return $null }
+    $portTxt = { param($ports) "poort $(Join-DevNl $ports)" }   # in the order of $P.Ports: main port first
+    $lines = @()
+    if ($holders.Count -eq 1) {
+        $ports = @($holders[0].Ports)
+        $lines += "$($P.Label) gebruikt $(& $portTxt $ports), die nu in gebruik $(if ($ports.Count -gt 1) { 'zijn' } else { 'is' }) door $($holders[0].Project.Label)."
+    } elseif ($holders.Count) {
+        $lines += "$($P.Label) gebruikt poorten die nu in gebruik zijn: $(Join-DevNl @($holders | ForEach-Object { "$(& $portTxt $_.Ports) door $($_.Project.Label)" }))."
+    }
+    $kill = [ordered]@{}   # "pid" -> @{ ProcessId; Name; Ports }
+    foreach ($u in $unknown) {
+        $ok = Test-DevPortOwnerStoppable $u
+        $tail = if ($ok) { 'Dat proces hoort bij geen project.' } else { 'Dat proces hoort bij geen project en het devmenu kan het niet stoppen.' }
+        $lines += if ($holders.Count) { "Poort $($u.Port) is ook bezet door $(Format-DevPortOwner $u). $tail" }
+                  else { "$($P.Label) gebruikt poort $($u.Port), die nu bezet is door $(Format-DevPortOwner $u). $tail" }
+        if ($ok) {
+            $id = "$($u.ProcessId)"   # string key: an int would index the ordered dictionary by position
+            if (-not $kill.Contains($id)) { $kill[$id] = @{ ProcessId = [int]$u.ProcessId; Name = $u.Name; Ports = [Collections.Generic.List[int]]::new() } }
+            $kill[$id].Ports.Add([int]$u.Port)
+        }
+    }
+    $lines += 'Wat wil je doen?'
+    $kills = @($kill.Values)
+    $names = @($holders | ForEach-Object { $_.Project.Label }) + @($kills | ForEach-Object { "$($_.Name) (PID $($_.ProcessId))" })
+    $choice = if ($names.Count) { "$(Join-DevNl $names) stoppen en $($P.Label) starten" } else { 'Toch starten' }
+    @{ Text = ($lines -join ' '); Choice = $choice; Stop = @($holders | ForEach-Object { $_.Project })
+       Kill = @($kills | ForEach-Object { @{ ProcessId = $_.ProcessId; Name = $_.Name } })
+       Ports = @(@($holders | ForEach-Object { $_.Ports }) + @($kills | ForEach-Object { $_.Ports }) | Sort-Object -Unique) }
+}
+
+# Ends the unknown port owners from Format-DevPortConflict. Skips a PID that now belongs to another program.
+function Stop-DevPortOwners($Kill) {
+    foreach ($k in @($Kill)) {
+        $proc = Get-Process -Id $k.ProcessId -ErrorAction SilentlyContinue
+        if (-not $proc -or ($k.Name -notin "$($proc.ProcessName).exe", $proc.ProcessName)) { continue }
+        Stop-Process -Id $k.ProcessId -Force -ErrorAction Stop
+    }
+}
+
+# Waits until none of $Ports answers any more. $true when they are free within $TimeoutSec.
+function Wait-DevPortsFree([int[]]$Ports, [int]$TimeoutSec = 60) {
+    $until = (Get-Date).AddSeconds($TimeoutSec)
+    while ($true) {
+        if (-not @($Ports | Where-Object { Test-DevPort $_ }).Count) { return $true }
+        if ((Get-Date) -ge $until) { return $false }
+        Start-Sleep -Milliseconds 500
+    }
 }
 
 # ---------- actions ----------

@@ -32,6 +32,26 @@ function Get-SshSyncLast { if (Test-Path $SshSyncLog) { (Get-Content $SshSyncLog
 
 # ======================= terminal menu =======================
 
+# Ports of $P taken by another project (or an unknown process): ask first, stop those projects/processes and wait until
+# the ports are free. $true = start $P.
+function Confirm-DevCliPortConflict($P) {
+    $f = Format-DevPortConflict $P (Find-DevPortConflicts $P)
+    if (-not $f) { return $true }
+    Write-Host "`n$($f.Text)" -ForegroundColor Yellow
+    $a = Read-Host "[j] $($f.Choice)  [n] Annuleren"
+    if ($a -notin 'j', 'ja', 'y') { Write-Host 'Geannuleerd.'; return $false }
+    foreach ($q in $f.Stop) { Invoke-Launcher $q.Key stop | Out-Host }
+    try { Stop-DevPortOwners $f.Kill } catch { Write-Host "Stoppen mislukt: $($_.Exception.Message) $($P.Label) is niet gestart." -ForegroundColor Red; return $false }
+    if ($f.Ports.Count) {
+        Write-Host "Wachten tot poort $(Join-DevNl $f.Ports) vrij is..."
+        if (-not (Wait-DevPortsFree $f.Ports 60)) {
+            Write-Host "Poort $(Join-DevNl $f.Ports) is na 60 seconden nog in gebruik. $($P.Label) is niet gestart." -ForegroundColor Red
+            return $false
+        }
+    }
+    $true
+}
+
 function Show-DevCli {
     $projects = @(Get-DevProjects)
     $icon = @{ up = '[*]'; partial = '[~]'; down = '[ ]' }
@@ -56,7 +76,7 @@ function Show-DevCli {
         $links = @($p.Links.GetEnumerator() | Sort-Object Name)
         $a = Read-Host '[s]tart  s[t]op  [o]pen  [l]og  [k]links  (enter = terug)'
         switch ($a) {
-            's' { Invoke-Launcher $p.Key start }
+            's' { if (Confirm-DevCliPortConflict $p) { Invoke-Launcher $p.Key start } }
             't' { Invoke-Launcher $p.Key stop }
             'o' { Open-DevUrl $p.Url }
             'l' { Invoke-Launcher $p.Key logs }
