@@ -23,7 +23,7 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
   - **Openen in een privévenster**, met de standaardbrowser en de juiste vlag, en **Openen in VS Code / Rider** (alleen als ze geïnstalleerd zijn).
   - **Ticketbadge** met het aantal open storybloq-tickets. Een klik opent een terminal met `claude /tickets`.
 - **Systeemvak**: het devmenu blijft in het systeemvak.
-  - `Esc` of het kruisje verbergt het venster; **Afsluiten** in het menu van het icoon stopt het echt.
+  - `Esc` of het kruisje verbergt het venster; **Afsluiten** in het menu van het icoon stopt het echt. Blijft het toch hangen, dan stopt **Geforceerd afsluiten** het direct (je projecten blijven draaien).
   - Via dat menu start of stop je ook projecten en groepen.
   - Het start standaard mee met Windows. Dat zet je uit met **Met Windows opstarten** in hetzelfde menu.
 - **Meldingen**: je krijgt een melding als een project vanzelf stopt, of als het 60 seconden na de start nog niet bereikbaar is. Een klik op de melding opent het log van dat project.
@@ -60,7 +60,7 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
   - Windows-projecten draaien via `pwsh`;
   - WSL-projecten draaien via bash, met nvm geladen;
   - Docker Compose en DDEV worden herkend.
-- **Bijwerken**: het devmenu kijkt bij het starten en elke 6 uur of er een nieuwe release is. Is die er, dan klik je op **Bijwerken naar …** onderin. De nieuwe exe wordt gecontroleerd (controlegetal en versie) en het devmenu herstart vanzelf.
+- **Bijwerken**: het devmenu kijkt bij het starten en elke 6 uur of er een nieuwe release is. Is die er, dan klik je op **Bijwerken naar …** onderin. De nieuwe exe wordt gecontroleerd (controlegetal en versie) en het devmenu herstart vanzelf; de oude versie stopt daarbij geforceerd. Klik op het versienummer naast de titel om direct op updates te controleren.
 - **Scherp op elk scherm**: het devmenu schaalt mee met de schaal van het scherm waarop het staat, ook als je het naar een ander scherm sleept.
 - **Thema's**: alle 13 thema's uit de KM-huisstijl, met Keukenmagazijn Light als standaard, en de tekstgrootte Klein, Normaal of Groot. Ze staan achter de paletknop.
 - **SSH-servers**: de knop **SSH-servers** onderin (of `Ctrl+Shift+S`, of het menu in het systeemvak) opent een overzicht van al je servers.
@@ -74,7 +74,7 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
   - Ontbreekt `Include config.d/*.conf` bovenaan je `~/.ssh/config`, dan zet de sync hem erin. De oude config staat dan in `config.devmenu-bak`.
 - **PHP-patches**: de knop **PHP** in het SSH-scherm scant alle servers (alleen lezen) op PHP-versie en klaarstaande patches.
   - Per server zie je de PHP-versie(s), de patch, of sudo zonder wachtwoord werkt, of automatisch patchen aanstaat en of een versie EOL is of geen updates meer krijgt.
-  - **Patch geselecteerde** werkt alleen de geïnstalleerde PHP-versies bij (8.3 blijft 8.3), in de volgorde test, acceptatie, productie, en herstart php-fpm. Vraagt sudo om een wachtwoord, dan opent een consolevenster waarin je dat typt. Op de server loopt de patch los van je verbinding door.
+  - **Patch geselecteerde** werkt alleen de geïnstalleerde PHP-versies bij (8.3 blijft 8.3), in de volgorde test, acceptatie, productie, en herstart php-fpm. Per server opent een terminalvenster met bovenaan de server en de verbinding; vraagt sudo om een wachtwoord, dan typ je dat daar. Op de server loopt de patch los van je verbinding door.
   - **Automatisch instellen** zet unattended-upgrades aan: elk uur beveiligingspatches, ook uit de PHP-PPA, zonder automatische reboot.
   - Forge-servers en servers zonder werkende sleutel worden overgeslagen. Een onbekende host key vertrouw je met **Host keys vertrouwen**.
   - Meldingen gaan naar Discord: plak de webhook één keer via het berichtknopje rechtsboven.

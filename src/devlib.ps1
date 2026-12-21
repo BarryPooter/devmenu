@@ -857,6 +857,13 @@ function Install-DevUpdate($Update, [string]$Exe = $env:DEVMENU_EXE) {
 }
 
 # Starts the (new) exe a few seconds from now, after this process has quit and closed its window.
+# Ends this devmenu process at once, whatever still runs in the background (runspaces, timers, windows). Removes
+# the tray icon first, so no ghost icon stays behind. Started projects are separate processes and keep running.
+function Stop-DevSelf {
+    try { Remove-DevTray } catch {}
+    [Environment]::Exit(0)
+}
+
 function Start-DevExeDelayed([string]$Exe = $env:DEVMENU_EXE) {
     Start-Process cmd.exe -ArgumentList '/d', '/c', "ping -n 4 127.0.0.1 >nul & start `"`" `"$Exe`" gui" -WindowStyle Hidden
 }

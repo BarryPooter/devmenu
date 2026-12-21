@@ -1,5 +1,5 @@
 # PHP patches on the SSH servers: scan every host for its PHP packages and pending patches, patch the chosen hosts
-# (in the background with passwordless sudo, else in a console window where the dev types the sudo password), set up
+# (always in a console window that shows the server first; the dev types the sudo password there if needed), set up
 # unattended-upgrades so security patches arrive by themselves every hour, and tell the team via a Discord webhook.
 # The logic part needs neither devlib.ps1 nor the GUI (the scan runspaces dot-source only this file and devssh.ps1).
 # Only apt-based hosts; Forge servers are skipped; only installed phpX.Y packages are upgraded (never another series).
@@ -178,13 +178,21 @@ function Get-DevPhpBash([string]$Script) {
 # Remote command for one run. Mode plain (as the login user), sudo (sudo -n, background) or tty (sudo with a
 # password prompt in a console window, which waits for Enter at the end so the dev can read the output).
 # $Command is a bash command line (Get-DevPhpBash, or `bash <file>`); $Cleanup runs as the user afterwards.
-function Get-DevPhpRemote([string]$Command, [ValidateSet('plain', 'sudo', 'tty')][string]$Mode, [string]$Cleanup) {
+# $Banner (tty): a header with the server the window works on, plus the window title.
+function Get-DevPhpRemote([string]$Command, [ValidateSet('plain', 'sudo', 'tty')][string]$Mode, [string]$Cleanup, [string]$Banner) {
     $clean = if ($Cleanup) { "$Cleanup`n" } else { '' }
     switch ($Mode) {
         'plain' { $Command }
         'sudo'  { Get-DevPhpBash "sudo -n $Command`nrc=`$?`n${clean}exit `$rc" }
         'tty'   {
-            $s = "sudo $Command`nrc=`$?`n$clean" + 'echo; if [ $rc -eq 0 ] || [ $rc -eq 3 ]; then echo "Klaar."; else echo "Mislukt (exitcode $rc)."; fi' +
+            $head = ''
+            if ($Banner) {
+                $b = $Banner -replace "['\\]", ''
+                $head = "printf '\033]0;%s\007' '$b'`n" + 'line=$(printf "%.0s=" $(seq 1 64))' + "`necho `"`$line`"`necho ' $b'`n" +
+                        'echo " Verbinding: $(id -un)@$(hostname) ($(hostname -I 2>/dev/null | awk ''{print $1}''))"' + "`n" +
+                        'echo " PHP nu:     $(php -r ''echo PHP_VERSION;'' 2>/dev/null)"' + "`necho `"`$line`"`necho`n"
+            }
+            $s = "${head}sudo $Command`nrc=`$?`n$clean" + 'echo; if [ $rc -eq 0 ] || [ $rc -eq 3 ]; then echo "Klaar."; else echo "Mislukt (exitcode $rc)."; fi' +
                  "`nread -rp 'Druk op Enter om dit venster te sluiten. ' _ </dev/tty`nexit `$rc"
             Get-DevPhpBash $s
         }
@@ -594,7 +602,7 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     # Queue: one host at a time. sudo -n hosts in a runspace, the others in a console window (sudo password).
     $enqueue = {
         param([string]$kind, $targets)
-        foreach ($t in $targets) { $st.Queue.Add(@{ Kind = $kind; Alias = $t.Alias; Tty = -not $st.Res[$t.Alias].Sudo; Before = $st.Res[$t.Alias] }) }
+        foreach ($t in $targets) { $st.Queue.Add(@{ Kind = $kind; Alias = $t.Alias; Tty = ($kind -eq 'patch') -or -not $st.Res[$t.Alias].Sudo; Before = $st.Res[$t.Alias] }) }
         Write-DevPhpLog "$kind gestart door $env:USERNAME op: $(@($targets | ForEach-Object Alias) -join ', ')"
         & $nextJob
     }
@@ -604,7 +612,8 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
         $hook = $st.Hook
         try {
             if ($job.Tty -and $job.Kind -eq 'patch') {
-                $job.Proc = Start-DevPhpConsole $job.Alias (Get-DevPhpRemote (Get-DevPhpBash ($script:PhpDetach + $script:PhpPatch)) tty) $Target $Distro
+                $banner = "PHP-patch: $($job.Alias) ($(& $envLabel $job.Alias))"
+                $job.Proc = Start-DevPhpConsole $job.Alias (Get-DevPhpRemote (Get-DevPhpBash ($script:PhpDetach + $script:PhpPatch)) tty -Banner $banner) $Target $Distro
             } else {
                 # Background run; for a setup on a sudo-password host only the upload (the console follows).
                 $prm = @{ Alias = $job.Alias; Target = $Target; Distro = $Distro; Webhook = $hook }
@@ -637,7 +646,7 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     $confirmTargets = {
         param([string]$title, [string]$intro, $targets, [string]$outro)
         $lines = @($targets | ForEach-Object { $r = $st.Res[$_.Alias]
-            "  $(& $envLabel $_.Alias)  $($_.Alias)  $(Format-DevPhpVersions $r)$(if ($r.Patch) { " $([char]0x2192) $($r.Patch)" })$(if (-not $r.Sudo) { '  (sudo-wachtwoord in een consolevenster)' })" })
+            "  $(& $envLabel $_.Alias)  $($_.Alias)  $(Format-DevPhpVersions $r)$(if ($r.Patch) { " $([char]0x2192) $($r.Patch)" })$(if (-not $r.Sudo) { '  (sudo-wachtwoord nodig)' })" })
         $prd = @($targets | Where-Object { $_.Env -eq 'prd' }).Count
         $text = "$intro`n`n$($lines -join "`n")`n`n$outro"
         if ($prd) { $text += "`n`nLet op: $prd productieserver$(if ($prd -gt 1) { 's' }) (live-omgeving)." }
@@ -652,7 +661,7 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     $startPatch = {
         $targets = & $checkedHosts { $st.Res[$_.Alias].State -eq 'patch' }
         if (-not $targets.Count) { [void][Windows.Forms.MessageBox]::Show($dlg, 'Geen van de geselecteerde servers heeft een PHP-patch klaarstaan.', 'PHP-patches'); return }
-        if (-not (& $confirmTargets 'PHP patchen' "PHP bijwerken op $($targets.Count) server$(if ($targets.Count -gt 1) { 's' }), in deze volgorde:" $targets 'Alleen de geïnstalleerde PHP-versies krijgen hun patch (8.2 blijft 8.2). Daarna wordt php-fpm herstart, en needrestart herstart diensten die oude libraries gebruiken. Loopt op de server los van je verbinding door (log: /var/log/devmenu-php.log).')) { return }
+        if (-not (& $confirmTargets 'PHP patchen' "PHP bijwerken op $($targets.Count) server$(if ($targets.Count -gt 1) { 's' }), in deze volgorde:" $targets 'Alleen de geïnstalleerde PHP-versies krijgen hun patch (8.2 blijft 8.2). Daarna wordt php-fpm herstart, en needrestart herstart diensten die oude libraries gebruiken. Elke server krijgt een eigen terminalvenster: druk daar na afloop op Enter, dan volgt de volgende. Loopt op de server los van je verbinding door (log: /var/log/devmenu-php.log).')) { return }
         & $enqueue 'patch' $targets
     }
     $startSetup = {
@@ -690,7 +699,7 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
                     $job.Stage = $null
                     if ($res.Code -ne 0) { & $finishJob $res.Code "Uploaden mislukt: $($res.Err)" }
                     else {
-                        try { $job.Proc = Start-DevPhpConsole $job.Alias (Get-DevPhpRemote 'bash ~/.devmenu-php/setup.sh' tty -Cleanup 'rm -f ~/.devmenu-php/setup.sh') $Target $Distro }
+                        try { $job.Proc = Start-DevPhpConsole $job.Alias (Get-DevPhpRemote 'bash ~/.devmenu-php/setup.sh' tty -Cleanup 'rm -f ~/.devmenu-php/setup.sh' -Banner "Automatisch instellen: $($job.Alias) ($(& $envLabel $job.Alias))") $Target $Distro }
                         catch { & $finishJob 1 "Starten mislukt: $($_.Exception.Message)" }
                     }
                 } else { & $finishJob $res.Code $res.Out }
