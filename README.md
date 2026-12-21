@@ -72,6 +72,12 @@ Een klein menu om je lokale dev-omgevingen te starten, te stoppen en te openen. 
   - **Verversen uit AWS** haalt de draaiende EC2-servers op met de AWS CLI (alleen lezen) en zet ze in `~/.ssh/config.d/aws.conf`, op Windows of in WSL. Zo hebben ssh en [sshm](https://github.com/Gu1llaum-3/sshm) altijd de actuele IP's.
   - Staat een server al met de hand in je `~/.ssh/config`, dan blijft jouw versie staan en slaat de sync hem over.
   - Ontbreekt `Include config.d/*.conf` bovenaan je `~/.ssh/config`, dan zet de sync hem erin. De oude config staat dan in `config.devmenu-bak`.
+- **PHP-patches**: de knop **PHP** in het SSH-scherm scant alle servers (alleen lezen) op PHP-versie en klaarstaande patches.
+  - Per server zie je de PHP-versie(s), de patch, of sudo zonder wachtwoord werkt, of automatisch patchen aanstaat en of een versie EOL is of geen updates meer krijgt.
+  - **Patch geselecteerde** werkt alleen de geïnstalleerde PHP-versies bij (8.3 blijft 8.3), in de volgorde test, acceptatie, productie, en herstart php-fpm. Vraagt sudo om een wachtwoord, dan opent een consolevenster waarin je dat typt. Op de server loopt de patch los van je verbinding door.
+  - **Automatisch instellen** zet unattended-upgrades aan: elk uur beveiligingspatches, ook uit de PHP-PPA, zonder automatische reboot.
+  - Forge-servers en servers zonder werkende sleutel worden overgeslagen. Een onbekende host key vertrouw je met **Host keys vertrouwen**.
+  - Meldingen gaan naar Discord: plak de webhook één keer via het berichtknopje rechtsboven.
 - **Terminalmenu**: `devmenu.exe cli`.
 
 ## Installeren
@@ -91,9 +97,10 @@ Alles van jou staat in `%LOCALAPPDATA%\devmenu\`:
 | `projects.psd1` | Je projecten. De eerste keer staan er twee voorbeelden en een groep in. Bewerk ze via het potlood. |
 | `sites.psd1` | Je websites (naam, URL, interval). Het bestand ontstaat bij de eerste keer **Opslaan** in het blok Websites. |
 | `notes\` | Je notities als `.md`-bestanden: algemene in de map zelf, die van een project in een submap met de key van het project. |
+| `php.psd1` | De Discord-webhook voor PHP-patchmeldingen. Houd dit bestand privé. |
 | `ssh-sync.psd1` | AWS-profielen, regio's, de loginnaam per server en welke sleutel bij welk key pair hoort. |
 | `window.json` | Positie van het venster, het thema, de tekstgrootte, het gekozen tabje, of het devmenu met Windows mee start en waar ssh draait (`SshHost`: `win` of `wsl`). |
-| `logs\` | Het log per project. |
+| `logs\` | Het log per project, en `php.log` met alle PHP-patches en -scans. |
 | `webview2\` | Gegevens van de editor in het notitievenster (cache). |
 
 De exe pakt zijn scripts uit naar `%LOCALAPPDATA%\devmenu\app\`. Een nieuwe versie ruimt de oude versie zelf op.
