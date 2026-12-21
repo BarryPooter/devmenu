@@ -58,7 +58,11 @@ fi
 # Exit 0 = patched, 3 = nothing to do, else failed.
 $script:PhpPatch = @'
 set -o pipefail
-export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+# NEEDRESTART_SUSPEND: needrestart's apt hook must not restart random services (it once restarted nginx together
+# with systemd-networkd, and nginx failed to resolve its upstream). Only PHP is restarted here, on purpose.
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+web_re='^(nginx|apache2|httpd|caddy|openresty|lsws|lshttpd|php[0-9.]*-fpm)\.service$'
+web_before=$(systemctl list-units --type=service --state=active --no-legend --plain | awk '{print $1}' | grep -E "$web_re")
 apt_opts=(-y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef)
 before=$(php -r 'echo PHP_VERSION;' 2>/dev/null)
 echo "== apt-get update"
@@ -84,17 +88,32 @@ todo=$(grep -c '^Inst ' <<<"$sim")
 [ "$todo" -eq 0 ] && { echo "Alles is al actueel."; exit 3; }
 echo "== bijwerken: ${sel[*]}"
 apt-get "${apt_opts[@]}" install --only-upgrade "${sel[@]}" "${keep[@]}" || { echo "apt-get install mislukt"; exit 1; }
-for u in $(systemctl list-units --type=service --state=active --no-legend --plain 'php*-fpm*' | awk '{print $1}'); do
-  echo "== herstart $u"; systemctl restart "$u" || { echo "herstart van $u mislukt"; exit 1; }
+rc=0
+# Only the PHP-FPM versions that ran before; apache2 only with mod_php and a valid config.
+for u in $(grep -E '^php[0-9.]*-fpm\.service$' <<<"$web_before"); do
+  echo "== herstart $u"; systemctl restart "$u" || { echo "!! herstart van $u mislukt"; rc=1; }
 done
-if dpkg-query -W -f='${db:Status-Abbrev}\n' 'libapache2-mod-php*' 2>/dev/null | grep -q '^ii' && systemctl is-active --quiet apache2; then
-  echo "== herstart apache2"; systemctl restart apache2 || { echo "herstart van apache2 mislukt"; exit 1; }
+if grep -qx 'apache2.service' <<<"$web_before" && dpkg-query -W -f='${db:Status-Abbrev}\n' 'libapache2-mod-php*' 2>/dev/null | grep -q '^ii'; then
+  if apache2ctl -t >/dev/null 2>&1; then echo "== herstart apache2"; systemctl restart apache2 || { echo "!! herstart van apache2 mislukt"; rc=1; }
+  else echo "!! apache2-config ongeldig: apache2 niet herstart (draait nog met de oude PHP-module)"; fi
 fi
-command -v needrestart >/dev/null && { echo "== needrestart"; needrestart -r a -q; }
+# Safety net: every web service that ran before must run now.
+for u in $web_before; do
+  systemctl is-active --quiet "$u" && continue
+  echo "!! $u draait niet meer: opnieuw starten"; systemctl start "$u" || true; sleep 2
+  if systemctl is-active --quiet "$u"; then echo "   $u draait weer"
+  else echo "!! $u draait NIET: kijk direct (journalctl -u $u)"; journalctl -u "$u" -n 5 --no-pager 2>/dev/null | sed 's/^/   /'; rc=1; fi
+done
+echo "== webdiensten: $(for u in $web_before; do printf '%s=%s ' "${u%.service}" "$(systemctl is-active "$u")"; done)"
+if command -v needrestart >/dev/null; then
+  old=$(needrestart -r l -b 2>/dev/null | awk -F': ' '/^NEEDRESTART-SVC/{print $2}' | tr '\n' ' ')
+  [ -n "$old" ] && echo "Let op: deze diensten gebruiken nog oude libraries (niet automatisch herstart): $old"
+fi
 if [ -f /var/lib/devmenu/php-versions ]; then
   dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' 'php*' 'libapache2-mod-php*' 2>/dev/null | awk '$1=="ii"{print $2" "$3}' | sort > /var/lib/devmenu/php-versions
 fi
 echo "RESULT before=$before after=$(php -r 'echo PHP_VERSION;' 2>/dev/null)"
+exit $rc
 '@
 
 # Runs as root from a file in the user's home (it carries the webhook, so it never goes on a command line).
@@ -102,7 +121,7 @@ echo "RESULT before=$before after=$(php -r 'echo PHP_VERSION;' 2>/dev/null)"
 $script:PhpSetup = @'
 [ -f "$0" ] && rm -f -- "$0"   # the uploaded copy (bash keeps reading it from the open file)
 set -e
-export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 echo "== unattended-upgrades en needrestart installeren"
 apt-get -q -o DPkg::Lock::Timeout=300 update
 apt-get -y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef install unattended-upgrades needrestart curl
@@ -126,9 +145,10 @@ Unattended-Upgrade::Package-Blacklist {
 Unattended-Upgrade::Automatic-Reboot "false";
 EOF
 
-echo "== needrestart herstart diensten automatisch"
+# needrestart only lists: a blanket restart once took nginx down. php-fpm restarts itself when its package updates.
+echo "== needrestart: alleen melden, niets automatisch herstarten"
 mkdir -p /etc/needrestart/conf.d
-echo "\$nrconf{restart} = 'a';" > /etc/needrestart/conf.d/devmenu.conf
+echo "\$nrconf{restart} = 'l';" > /etc/needrestart/conf.d/devmenu.conf
 
 echo "== apt-timers elk uur"
 for t in apt-daily apt-daily-upgrade; do
@@ -661,13 +681,13 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     $startPatch = {
         $targets = & $checkedHosts { $st.Res[$_.Alias].State -eq 'patch' }
         if (-not $targets.Count) { [void][Windows.Forms.MessageBox]::Show($dlg, 'Geen van de geselecteerde servers heeft een PHP-patch klaarstaan.', 'PHP-patches'); return }
-        if (-not (& $confirmTargets 'PHP patchen' "PHP bijwerken op $($targets.Count) server$(if ($targets.Count -gt 1) { 's' }), in deze volgorde:" $targets 'Alleen de geïnstalleerde PHP-versies krijgen hun patch (8.2 blijft 8.2). Daarna wordt php-fpm herstart, en needrestart herstart diensten die oude libraries gebruiken. Elke server krijgt een eigen terminalvenster: druk daar na afloop op Enter, dan volgt de volgende. Loopt op de server los van je verbinding door (log: /var/log/devmenu-php.log).')) { return }
+        if (-not (& $confirmTargets 'PHP patchen' "PHP bijwerken op $($targets.Count) server$(if ($targets.Count -gt 1) { 's' }), in deze volgorde:" $targets 'Alleen de geïnstalleerde PHP-versies krijgen hun patch (8.2 blijft 8.2). Daarna worden alleen de draaiende php-fpm-versies herstart (en apache2 bij mod_php); alle webdiensten die vooraf draaiden, worden gecontroleerd en zo nodig weer gestart. Elke server krijgt een eigen terminalvenster: druk daar na afloop op Enter, dan volgt de volgende. Loopt op de server los van je verbinding door (log: /var/log/devmenu-php.log).')) { return }
         & $enqueue 'patch' $targets
     }
     $startSetup = {
         $targets = & $checkedHosts { $true }
         if (-not $targets.Count) { return }
-        $outro = "Installeert unattended-upgrades en needrestart en laat apt elk uur naar beveiligingspatches kijken: die van Ubuntu en de PHP-patches uit de PHP-PPA (alleen binnen de geïnstalleerde PHP-versies). Na elke update herstart needrestart automatisch alle diensten die oude libraries gebruiken (php-fpm, maar ook bijvoorbeeld nginx of MariaDB). PHP-updates komen in Discord. Nooit een automatische reboot."
+        $outro = "Installeert unattended-upgrades en needrestart en laat apt elk uur naar beveiligingspatches kijken: die van Ubuntu en de PHP-patches uit de PHP-PPA (alleen binnen de geïnstalleerde PHP-versies). php-fpm herstart zichzelf bij een update; andere diensten worden nooit automatisch herstart. PHP-updates komen in Discord. Nooit een automatische reboot."
         if (-not (& $confirmTargets 'Automatisch instellen' "Automatische PHP-patches instellen op $($targets.Count) server$(if ($targets.Count -gt 1) { 's' }):" $targets $outro)) { return }
         & $enqueue 'setup' $targets
     }
