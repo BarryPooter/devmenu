@@ -53,6 +53,8 @@ function Initialize-DevTray {
         $auto.Enabled = [bool]$env:DEVMENU_EXE
         if (-not $env:DEVMENU_EXE) { $auto.ToolTipText = 'Alleen beschikbaar vanuit devmenu.exe' }
         [void](& $item 'Afsluiten' $null { & $script:Gui.Quit })
+        $force = & $item 'Geforceerd afsluiten' $null { Stop-DevSelf }
+        $force.ToolTipText = 'Stopt het devmenu direct, ook als er nog iets op de achtergrond loopt. Je projecten blijven draaien.'
         $_.Cancel = $false
     })
 }

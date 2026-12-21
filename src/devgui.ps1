@@ -1238,7 +1238,7 @@ public struct PT { public int X; public int Y; }
             $up.Job.Dispose(); $up.Job = $null; $up.Handle = $null
             if ($up.Mode -eq 'install') {
                 if ($err) { & $showUpdate; [void][Windows.Forms.MessageBox]::Show($form, $err.Message, 'Devmenu bijwerken', 'OK', 'Warning') }
-                else { Start-DevExeDelayed; $state.Quit = $true; $form.Close() }
+                else { Start-DevExeDelayed; $state.Quit = $true; $form.Close(); Stop-DevSelf }   # never linger: the new exe takes over
             } else {
                 if ($res -and $res.Version -ne "$($up.Info.Version)") {
                     $up.Info = $res; & $showUpdate
