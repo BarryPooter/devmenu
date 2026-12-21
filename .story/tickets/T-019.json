@@ -1,0 +1,12 @@
+{
+  "blockedBy": [],
+  "completedDate": null,
+  "createdDate": "2026-12-21",
+  "description": "devphp.ps1 + PHP button in the SSH dialog: read-only probe of all ssh hosts (PHP series, pending patches, sudo, Forge, EOL, no-source), patch selected hosts (sudo -n in background, else console with sudo password), unattended-upgrades setup with hourly timers and Discord notice hook, Discord notices from the devmenu. Productbeheer (ECS) is a separate track.",
+  "id": "T-019",
+  "order": 100,
+  "phase": "next",
+  "status": "open",
+  "title": "PHP patches: scan, patch, unattended-upgrades + Discord (SSH screen)",
+  "type": "task"
+}

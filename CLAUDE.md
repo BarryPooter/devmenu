@@ -20,7 +20,7 @@ Windows-only popup/terminal menu to start, stop and open local dev environments 
 
 ## Structure
 
-- `src/` — the scripts embedded in the exe: `devmenu.ps1` (entry, terminal menu), `devlib.ps1` (config, process/status logic), `devgui.ps1` (popup, theme picker, Km* UI helpers), `deveditor.ps1` (project + group editor, copy/paste), `devtray.ps1` (tray icon, notifications), `devdocker.ps1` (docker overview), `devssh.ps1` (SSH servers: config parsing, Windows/WSL file access, connect, the SSH dialog; no devlib dependency), `devsites.ps1` (website poller: `sites.psd1`, parallel GET checks, the offline/online state machine, the Websites dialog), `devnotes.ps1` (notes: `.md` storage under `notes\`, the WebView2 window and its request handler, Ctrl+Alt+N hotkey)
+- `src/` — the scripts embedded in the exe: `devmenu.ps1` (entry, terminal menu), `devlib.ps1` (config, process/status logic), `devgui.ps1` (popup, theme picker, Km* UI helpers), `deveditor.ps1` (project + group editor, copy/paste), `devtray.ps1` (tray icon, notifications), `devdocker.ps1` (docker overview), `devssh.ps1` (SSH servers: config parsing, Windows/WSL file access, connect, the SSH dialog; no devlib dependency), `devsites.ps1` (website poller: `sites.psd1`, parallel GET checks, the offline/online state machine, the Websites dialog), `devphp.ps1` (PHP patches: read-only probe over ssh, patch and unattended-upgrades setup scripts (bash, sent base64 or via stdin), Discord notices, the PHP-patches dialog opened from the SSH dialog; webhook in `php.psd1`), `devnotes.ps1` (notes: `.md` storage under `notes\`, the WebView2 window and its request handler, Ctrl+Alt+N hotkey)
 - `src/notes/` — the notes page (`index.html`, `notes.js`, `notes.css`) plus the vendored editor bundle; served from the app folder as `https://devmenu.notes/`, the notes folder as `https://notes.data/`
 - `src/samples/` — first-run configs copied to `%LOCALAPPDATA%\devmenu\`
 - `src/ssh-sync/` — `Sync-SshHosts.ps1` (read-only `aws ec2 describe-instances` -> `~/.ssh/config.d/aws.conf` on Windows or in WSL, `-Target win|wsl`; dot-sources `devssh.ps1`)
@@ -51,6 +51,7 @@ Windows-only popup/terminal menu to start, stop and open local dev environments 
 - Notes window: WebView2 events fire on the UI thread; handlers may only use script scope (the window outlives popup rebuilds). Page <-> host requests carry `rid`, never `id` (that is the note id). `ConvertTo-Json` unrolls one-element arrays: the page normalises with `arr()`.
 - Note ids are built from folder/file names, never cut from a full path (the notes folder can be an 8.3 short path). Use `[IO.File]::Move` instead of `Move-Item` for paths that may contain `~` or `[`.
 - `DEVMENU_DEVTOOLS=1` enables DevTools and browser keys in the notes window.
+- PHP patches: ssh runs with `BatchMode=yes` (no prompts in the background); hosts that need a sudo password get a console window (`UseShellExecute`, so `ExitCode` is the remote exit code; 3 = nothing to do). Build ssh arguments with `ProcessStartInfo.ArgumentList`, never a joined string.
 - `DEVMENU_SSH_DIR` points the ssh folder to a test copy (a Windows path, or a Linux path for WSL).
 
 ## Out of scope / don't
@@ -58,6 +59,7 @@ Windows-only popup/terminal menu to start, stop and open local dev environments 
 - Stop commands must never delete data (`down -v`, `ddev delete`, DB resets); the editor enforces this.
 - Docker cleanup removes stopped containers only, never volumes or images.
 - AWS access stays read-only.
+- Server changes only through `devphp.ps1`, and only after a confirm dialog: upgrading the installed `phpX.Y` packages (never another PHP series) and the unattended-upgrades setup. Forge servers are skipped. The Discord webhook never goes in the repo or on a command line.
 - The website poller only sends plain GETs (no credentials, no cookies); certificate errors count as offline.
 - The notes page never loads anything from the internet (CSP `default-src 'self'`); links open in the default browser.
 - Never commit personal configs, IPs, account ids or key names.
