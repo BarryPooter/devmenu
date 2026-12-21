@@ -36,9 +36,11 @@ for c in $(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'php*-common' 2>/
 done
 '@
 
-# Runs as root. Upgrades only what is installed: the versioned packages (phpX.Y-*, libapache2-mod-phpX.Y) and
-# php-common; an unversioned package (php-redis, php-fpm, ...) only when upgrading it installs no new php package,
-# so a metapackage can never pull in another PHP series. Exit 0 = patched, 3 = nothing to do, else failed.
+# Runs as root. Upgrades only what is installed and versioned: phpX.Y, phpX.Y-*, libapache2-mod-phpX.Y and
+# php-common. Unversioned packages (php, php-fpm, php-curl, ...) are metapackages for the PPA's newest series: they
+# are pinned to their installed version (pkg=version), else apt upgrades them along with php-common and installs the
+# new series. A dry run must show no new PHP series, else it stops before changing anything.
+# Exit 0 = patched, 3 = nothing to do, else failed.
 $script:PhpPatch = @'
 set -o pipefail
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
@@ -49,21 +51,24 @@ apt-get -q -o DPkg::Lock::Timeout=300 update || { echo "apt-get update mislukt";
 mapfile -t held < <(apt-mark showhold)
 mapfile -t inst < <(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'php*' 'libapache2-mod-php*' 2>/dev/null | awk '$1=="ii"{print $2}')
 is_held() { local h; for h in "${held[@]}"; do [ "$h" = "$1" ] && return 0; done; return 1; }
-sel=(); rest=()
+sel=(); keep=(); series=" "
 for p in "${inst[@]}"; do
+  if [[ $p =~ ^(php|libapache2-mod-php)([0-9]+\.[0-9]+)(-|$) ]]; then series+="${BASH_REMATCH[2]} "
+  elif [ "$p" != php-common ]; then keep+=("$p=$(dpkg-query -W -f='${Version}' "$p")"); continue; fi
   is_held "$p" && { echo "overgeslagen (hold): $p"; continue; }
-  if [[ $p =~ ^php[0-9]+\.[0-9]+- || $p =~ ^libapache2-mod-php[0-9]+\.[0-9]+$ || $p == php-common ]]; then sel+=("$p"); else rest+=("$p"); fi
+  sel+=("$p")
 done
-[ ${#sel[@]} -eq 0 ] && [ ${#rest[@]} -eq 0 ] && { echo "Geen PHP-pakketten gevonden."; exit 3; }
-newphp() { apt-get -s install --only-upgrade "$@" 2>/dev/null | awk '/^Inst (php|libapache2-mod-php)[^ ]* \(/{print $2}' | sort; }
-base=$(newphp "${sel[@]}")
-for p in "${rest[@]}"; do
-  if [ "$(newphp "${sel[@]}" "$p")" = "$base" ]; then sel+=("$p"); else echo "overgeslagen (zou een nieuwe PHP-versie installeren): $p"; fi
-done
-todo=$(apt-get -s install --only-upgrade "${sel[@]}" 2>/dev/null | grep -c '^Inst ')
+[ ${#sel[@]} -eq 0 ] && { echo "Geen PHP-pakketten gevonden."; exit 3; }
+sim=$(apt-get -s install --only-upgrade "${sel[@]}" "${keep[@]}" 2>&1) || { echo "$sim"; echo "Proefdraai mislukt."; exit 1; }
+# New installs ("Inst pkg (" without [old version]) of another PHP series: stop.
+bad=$(printf '%s\n' "$sim" | awk '/^Inst (php|libapache2-mod-php)[0-9]+\.[0-9]+[^ ]* \(/{print $2}' | while read -r n; do
+  [[ $n =~ ^(php|libapache2-mod-php)([0-9]+\.[0-9]+) ]] && [[ $series != *" ${BASH_REMATCH[2]} "* ]] && echo "$n"; done)
+[ -n "$bad" ] && { echo "Gestopt: dit zou een nieuwe PHP-versie installeren:"; echo "$bad"; exit 1; }
+printf '%s\n' "$sim" | grep -q '^Remv ' && { printf '%s\n' "$sim" | grep '^Remv '; echo "Gestopt: dit zou pakketten verwijderen."; exit 1; }
+todo=$(printf '%s\n' "$sim" | grep -c '^Inst ')
 [ "$todo" -eq 0 ] && { echo "Alles is al actueel."; exit 3; }
 echo "== bijwerken: ${sel[*]}"
-apt-get "${apt_opts[@]}" install --only-upgrade "${sel[@]}" || { echo "apt-get install mislukt"; exit 1; }
+apt-get "${apt_opts[@]}" install --only-upgrade "${sel[@]}" "${keep[@]}" || { echo "apt-get install mislukt"; exit 1; }
 for u in $(systemctl list-units --type=service --state=active --no-legend --plain 'php*-fpm*' | awk '{print $1}'); do
   echo "== herstart $u"; systemctl restart "$u" || { echo "herstart van $u mislukt"; exit 1; }
 done
@@ -91,6 +96,13 @@ APT::Periodic::Unattended-Upgrade "always";
 Unattended-Upgrade::Origins-Pattern {
         "origin=LP-PPA-ondrej-php";
         "origin=deb.sury.org";
+};
+// Unversioned PHP packages are metapackages for the PPA's newest series: never upgrade them automatically
+// (that would install a new PHP version). phpX.Y-* and php-common still get their patches.
+Unattended-Upgrade::Package-Blacklist {
+        "^php$";
+        "^php-(?!common$)";
+        "^libapache2-mod-php$";
 };
 Unattended-Upgrade::Automatic-Reboot "false";
 EOF
@@ -624,7 +636,7 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     $startSetup = {
         $targets = & $checkedHosts { $true }
         if (-not $targets.Count) { return }
-        $outro = "Installeert unattended-upgrades en needrestart, laat apt elk uur naar (PHP-)beveiligingspatches kijken (inclusief de PHP-PPA), herstart php-fpm daarna automatisch en meldt elke PHP-update in Discord. Nooit een automatische reboot."
+        $outro = "Installeert unattended-upgrades en needrestart en laat apt elk uur naar beveiligingspatches kijken: die van Ubuntu en de PHP-patches uit de PHP-PPA (alleen binnen de geïnstalleerde PHP-versies). Na elke update herstart needrestart automatisch alle diensten die oude libraries gebruiken (php-fpm, maar ook bijvoorbeeld nginx of MariaDB). PHP-updates komen in Discord. Nooit een automatische reboot."
         if (-not (& $confirmTargets 'Automatisch instellen' "Automatische PHP-patches instellen op $($targets.Count) server$(if ($targets.Count -gt 1) { 's' }):" $targets $outro)) { return }
         & $enqueue 'setup' $targets
     }
