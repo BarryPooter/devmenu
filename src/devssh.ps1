@@ -243,14 +243,19 @@ function Show-DevSshDialog($owner, [string]$Target, [string]$Distro, [scriptbloc
     $barY = & $sz 84; $barH = & $sz 36
     $syncBtn = New-KmButton 'Verversen uit AWS' ([string][char]0xE72C) 'primary' { & $runSync } 'Draaiende EC2-servers ophalen (alleen lezen) en in config.d/aws.conf zetten'
     $syncBtn.Location = [Drawing.Point]::new($W - $pad - $syncBtn.Width, $barY)
+    $phpBtn = New-KmButton 'PHP' ([string][char]0xE90F) 'secondary' {
+        if ($st.Loading -or -not $st.Hosts.Count) { return }
+        Show-DevPhpDialog $dlg $st.Hosts $st.Target $Distro
+    } 'PHP-patches: alle servers scannen, patchen en automatische updates instellen'
+    $phpBtn.Location = [Drawing.Point]::new($syncBtn.Left - (& $sz 12) - $phpBtn.Width, $barY)
     $segW = & $sz 176
-    $seg = New-KmSegment ($syncBtn.Left - (& $sz 12) - $segW) $barY $segW $barH @(@('win', 'Windows'), @('wsl', 'WSL')) { $st.Target } {
+    $seg = New-KmSegment ($phpBtn.Left - (& $sz 12) - $segW) $barY $segW $barH @(@('win', 'Windows'), @('wsl', 'WSL')) { $st.Target } {
         param($v) if ($v -eq $st.Target) { return }
         $st.Target = $v; if ($OnTarget) { & $OnTarget $v }; & $load }
     $script:Tips.SetToolTip($seg, 'Waar ssh draait: je SSH-config, sleutels en terminal van Windows of van WSL')
     $search = New-KmTextField $pad $barY ($seg.Left - (& $sz 12) - $pad) $barH
     $search.PlaceholderText = 'Zoek op naam, IP, gebruiker of omgeving'
-    $dlg.Controls.AddRange(@($search.Parent, $seg, $syncBtn))
+    $dlg.Controls.AddRange(@($search.Parent, $seg, $phpBtn, $syncBtn))
 
     # List: one painted panel inside a scrolling panel (fast, and the keyboard selection is simple to draw).
     $listY = $barY + $barH + (& $sz 16); $footH = & $sz 52
