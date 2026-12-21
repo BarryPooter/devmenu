@@ -36,6 +36,21 @@ for c in $(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'php*-common' 2>/
 done
 '@
 
+# Prefix of the root scripts: re-runs the script detached (setsid, output to a root-only log) and follows the log,
+# so a dropped ssh connection or a closed console window never kills apt/dpkg halfway. Exit code = the script's.
+$script:PhpDetach = @'
+if [ -z "$DEVMENU_DETACHED" ]; then
+  log=/var/log/devmenu-php.log
+  : > "$log"; chmod 600 "$log"
+  if [ -n "$BASH_EXECUTION_STRING" ]; then set -- -c "$BASH_EXECUTION_STRING"; else set -- "$0"; fi
+  DEVMENU_DETACHED=1 setsid bash "$@" </dev/null >>"$log" 2>&1 &
+  pid=$!
+  tail -n +1 -f --pid=$pid "$log" 2>/dev/null
+  wait $pid; exit $?
+fi
+
+'@
+
 # Runs as root. Upgrades only what is installed and versioned: phpX.Y, phpX.Y-*, libapache2-mod-phpX.Y and
 # php-common. Unversioned packages (php, php-fpm, php-curl, ...) are metapackages for the PPA's newest series: they
 # are pinned to their installed version (pkg=version), else apt upgrades them along with php-common and installs the
@@ -64,8 +79,8 @@ sim=$(apt-get -s install --only-upgrade "${sel[@]}" "${keep[@]}" 2>&1) || { echo
 bad=$(printf '%s\n' "$sim" | awk '/^Inst (php|libapache2-mod-php)[0-9]+\.[0-9]+[^ ]* \(/{print $2}' | while read -r n; do
   [[ $n =~ ^(php|libapache2-mod-php)([0-9]+\.[0-9]+) ]] && [[ $series != *" ${BASH_REMATCH[2]} "* ]] && echo "$n"; done)
 [ -n "$bad" ] && { echo "Gestopt: dit zou een nieuwe PHP-versie installeren:"; echo "$bad"; exit 1; }
-printf '%s\n' "$sim" | grep -q '^Remv ' && { printf '%s\n' "$sim" | grep '^Remv '; echo "Gestopt: dit zou pakketten verwijderen."; exit 1; }
-todo=$(printf '%s\n' "$sim" | grep -c '^Inst ')
+grep -q '^Remv ' <<<"$sim" && { grep '^Remv ' <<<"$sim"; echo "Gestopt: dit zou pakketten verwijderen."; exit 1; }
+todo=$(grep -c '^Inst ' <<<"$sim")
 [ "$todo" -eq 0 ] && { echo "Alles is al actueel."; exit 3; }
 echo "== bijwerken: ${sel[*]}"
 apt-get "${apt_opts[@]}" install --only-upgrade "${sel[@]}" "${keep[@]}" || { echo "apt-get install mislukt"; exit 1; }
@@ -76,17 +91,21 @@ if dpkg-query -W -f='${db:Status-Abbrev}\n' 'libapache2-mod-php*' 2>/dev/null | 
   echo "== herstart apache2"; systemctl restart apache2 || { echo "herstart van apache2 mislukt"; exit 1; }
 fi
 command -v needrestart >/dev/null && { echo "== needrestart"; needrestart -r a -q; }
+if [ -f /var/lib/devmenu/php-versions ]; then
+  dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' 'php*' 'libapache2-mod-php*' 2>/dev/null | awk '$1=="ii"{print $2" "$3}' | sort > /var/lib/devmenu/php-versions
+fi
 echo "RESULT before=$before after=$(php -r 'echo PHP_VERSION;' 2>/dev/null)"
 '@
 
 # Runs as root from a file in the user's home (it carries the webhook, so it never goes on a command line).
-# __HOOK__ is replaced by the webhook URL ('' = no Discord notices).
+# __HOOK__ is replaced by the webhook URL ('' keeps the webhook already on the server).
 $script:PhpSetup = @'
+[ -f "$0" ] && rm -f -- "$0"   # the uploaded copy (bash keeps reading it from the open file)
 set -e
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
 echo "== unattended-upgrades en needrestart installeren"
 apt-get -q -o DPkg::Lock::Timeout=300 update
-apt-get -y -q -o DPkg::Lock::Timeout=300 install unattended-upgrades needrestart curl
+apt-get -y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef install unattended-upgrades needrestart curl
 
 echo "== /etc/apt/apt.conf.d/52devmenu-php"
 cat > /etc/apt/apt.conf.d/52devmenu-php <<'EOF'
@@ -119,8 +138,7 @@ done
 
 echo "== Discord-melding na elke automatische update"
 mkdir -p /etc/devmenu /var/lib/devmenu
-install -m 600 /dev/null /etc/devmenu/discord-webhook
-printf '%s' '__HOOK__' > /etc/devmenu/discord-webhook
+if [ -n '__HOOK__' ]; then install -m 600 /dev/null /etc/devmenu/discord-webhook; printf '%s' '__HOOK__' > /etc/devmenu/discord-webhook; fi
 cat > /usr/local/sbin/devmenu-php-notify <<'EOF'
 #!/bin/bash
 # devmenu: posts the PHP packages that unattended-upgrades changed to Discord.
@@ -185,7 +203,7 @@ function Get-DevPhpSshExe([string]$Target, [string]$Distro) {
 # $InputText goes to stdin with LF line ends. Returns @{ Code; Out; Err } (Code -1 = timeout).
 # -AcceptNewKey: trust an unknown host key on first contact (accept-new: a changed key is still refused).
 function Invoke-DevPhpSsh([string]$Alias, [string]$Remote, [string]$Target, [string]$Distro, [string]$InputText, [int]$TimeoutSec = 180, [switch]$AcceptNewKey) {
-    if ($Alias -notmatch '^[A-Za-z0-9._@-]+$') { throw "Ongeldige hostnaam '$Alias'." }
+    if ($Alias -notmatch '^[A-Za-z0-9._][A-Za-z0-9._@-]*$') { throw "Ongeldige hostnaam '$Alias'." }
     $exe, $pre = Get-DevPhpSshExe $Target $Distro
     $psi = [Diagnostics.ProcessStartInfo]::new($exe)
     $opts = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15') + @(if ($AcceptNewKey) { '-o', 'StrictHostKeyChecking=accept-new' })
@@ -205,7 +223,7 @@ function Invoke-DevPhpSsh([string]$Alias, [string]$Remote, [string]$Target, [str
 # Visible console window with ssh -t (the dev types the sudo password there). Returns the Process: HasExited and
 # ExitCode (= the remote exit code, 255 = ssh error) tell how it went.
 function Start-DevPhpConsole([string]$Alias, [string]$Remote, [string]$Target, [string]$Distro) {
-    if ($Alias -notmatch '^[A-Za-z0-9._@-]+$') { throw "Ongeldige hostnaam '$Alias'." }
+    if ($Alias -notmatch '^[A-Za-z0-9._][A-Za-z0-9._@-]*$') { throw "Ongeldige hostnaam '$Alias'." }
     $exe, $pre = Get-DevPhpSshExe $Target $Distro
     $psi = [Diagnostics.ProcessStartInfo]::new($exe)
     foreach ($a in @($pre) + @('-t', $Alias, $Remote)) { $psi.ArgumentList.Add($a) }
@@ -259,7 +277,9 @@ function ConvertFrom-DevPhpProbe([string]$Alias, [string]$Text, [int]$Code, [str
             'listsfail' { $r.ListsFail = $true }
         }
     }
-    $r.Pkgs = @($pkgs); $r.Upg = @($upg)
+    $r.Pkgs = @($pkgs)
+    # Only what PhpPatch upgrades: versioned packages and php-common, not held (metapackages stay pinned).
+    $r.Upg = @($upg | Where-Object { $_.Name -match '^(php|libapache2-mod-php)\d+\.\d+(-|$)|^php-common$' -and $r.Held -notcontains $_.Name })
     if (-not $r.Pm) {
         $msg = ("$Err" -split "\r?\n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
         $r.Error = switch -Regex ("$Err") {
@@ -308,7 +328,7 @@ function Get-DevPhpOrder([string]$Env) { switch ($Env) { 'dev' { 0 } 'other' { 1
 function Get-DevPhpSettingsPath { Join-Path $script:StateDir 'php.psd1' }
 
 function Get-DevPhpSettings([string]$Path = (Get-DevPhpSettingsPath)) {
-    $s = if (Test-Path $Path) { Import-PowerShellDataFile $Path } else { @{} }
+    $s = @{}; if (Test-Path $Path) { try { $s = Import-PowerShellDataFile $Path } catch {} }
     @{ DiscordWebhook = "$($s.DiscordWebhook)".Trim() }
 }
 
@@ -360,19 +380,19 @@ function Write-DevPhpLog([string]$Text) {
 # Job runners (background runspace for sudo -n hosts). Return @{ Code; Out }.
 function Invoke-DevPhpJob([string]$Kind, [string]$Alias, [string]$Target, [string]$Distro, [string]$Webhook) {
     if ($Kind -eq 'patch') {
-        $r = Invoke-DevPhpSsh $Alias (Get-DevPhpRemote (Get-DevPhpBash $script:PhpPatch) sudo) $Target $Distro -TimeoutSec 900
+        $r = Invoke-DevPhpSsh $Alias (Get-DevPhpRemote (Get-DevPhpBash ($script:PhpDetach + $script:PhpPatch)) sudo) $Target $Distro -TimeoutSec 2400
         return @{ Code = $r.Code; Out = "$($r.Out)$($r.Err)" }
     }
     $up = Send-DevPhpSetupFile $Alias $Target $Distro $Webhook
     if ($up.Code -ne 0) { return @{ Code = $up.Code; Out = "Uploaden mislukt: $($up.Err)" } }
-    $r = Invoke-DevPhpSsh $Alias (Get-DevPhpRemote 'bash ~/.devmenu-php/setup.sh' sudo -Cleanup 'rm -f ~/.devmenu-php/setup.sh') $Target $Distro -TimeoutSec 900
+    $r = Invoke-DevPhpSsh $Alias (Get-DevPhpRemote 'bash ~/.devmenu-php/setup.sh' sudo -Cleanup 'rm -f ~/.devmenu-php/setup.sh') $Target $Distro -TimeoutSec 2400
     @{ Code = $r.Code; Out = "$($r.Out)$($r.Err)" }
 }
 
 # The setup script (with the webhook) to ~/.devmenu-php/setup.sh, mode 600, via stdin.
 function Send-DevPhpSetupFile([string]$Alias, [string]$Target, [string]$Distro, [string]$Webhook) {
     $hook = if (Test-DevPhpWebhook $Webhook) { $Webhook } else { '' }
-    Invoke-DevPhpSsh $Alias 'umask 077 && mkdir -p ~/.devmenu-php && cat > ~/.devmenu-php/setup.sh' $Target $Distro -InputText ($script:PhpSetup.Replace('__HOOK__', $hook)) -TimeoutSec 60
+    Invoke-DevPhpSsh $Alias 'umask 077 && mkdir -p ~/.devmenu-php && cat > ~/.devmenu-php/setup.sh' $Target $Distro -InputText ($script:PhpDetach + $script:PhpSetup.Replace('__HOOK__', $hook)) -TimeoutSec 60
 }
 
 # ======================= dialog =======================
@@ -578,7 +598,7 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
         $hook = (Get-DevPhpSettings).DiscordWebhook
         try {
             if ($job.Tty -and $job.Kind -eq 'patch') {
-                $job.Proc = Start-DevPhpConsole $job.Alias (Get-DevPhpRemote (Get-DevPhpBash $script:PhpPatch) tty) $Target $Distro
+                $job.Proc = Start-DevPhpConsole $job.Alias (Get-DevPhpRemote (Get-DevPhpBash ($script:PhpDetach + $script:PhpPatch)) tty) $Target $Distro
             } else {
                 # Background run; for a setup on a sudo-password host only the upload (the console follows).
                 $ps = & $newPs
@@ -630,7 +650,7 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     $startPatch = {
         $targets = & $checkedHosts { $st.Res[$_.Alias].State -eq 'patch' }
         if (-not $targets.Count) { [void][Windows.Forms.MessageBox]::Show($dlg, 'Geen van de geselecteerde servers heeft een PHP-patch klaarstaan.', 'PHP-patches'); return }
-        if (-not (& $confirmTargets 'PHP patchen' "PHP bijwerken op $($targets.Count) server$(if ($targets.Count -gt 1) { 's' }), in deze volgorde:" $targets 'Alleen de geïnstalleerde PHP-versies krijgen hun patch (8.2 blijft 8.2); php-fpm wordt herstart.')) { return }
+        if (-not (& $confirmTargets 'PHP patchen' "PHP bijwerken op $($targets.Count) server$(if ($targets.Count -gt 1) { 's' }), in deze volgorde:" $targets 'Alleen de geïnstalleerde PHP-versies krijgen hun patch (8.2 blijft 8.2). Daarna wordt php-fpm herstart, en needrestart herstart diensten die oude libraries gebruiken. Loopt op de server los van je verbinding door (log: /var/log/devmenu-php.log).')) { return }
         & $enqueue 'patch' $targets
     }
     $startSetup = {
@@ -662,7 +682,7 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
         if ($job) {
             if ($job.Proc -and $job.Proc.HasExited) { $code = $job.Proc.ExitCode; $job.Proc.Dispose(); $job.Proc = $null; & $finishJob $code $null; $changed = $true }
             elseif ($job.Handle -and $job.Handle.IsCompleted) {
-                try { $res = $job.Ps.EndInvoke($job.Handle) | Select-Object -Last 1 } catch { $res = @{ Code = 1; Out = $_.Exception.Message; Err = '' } }
+                try { $res = $job.Ps.EndInvoke($job.Handle) | Select-Object -Last 1 } catch { $res = @{ Code = 1; Out = $_.Exception.Message; Err = $_.Exception.Message } }
                 $job.Ps.Dispose(); $job.Ps = $null; $job.Handle = $null
                 if ($job.Stage -eq 'upload') {
                     $job.Stage = $null
@@ -784,14 +804,15 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     })
     # A running console patch goes on when the dialog closes, but nobody tracks it any more: ask first.
     $dlg.Add_FormClosing({
-        if (($st.Cur -or $st.Queue.Count) -and [Windows.Forms.MessageBox]::Show($dlg, "Er loopt nog een patch ($($st.Cur.Alias)). Sluiten stopt de wachtrij; wat al op de server draait, loopt door zonder melding.`n`nToch sluiten?", 'PHP-patches', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { $_.Cancel = $true }
+        if (($st.Cur -or $st.Queue.Count -or ($st.Scans | Where-Object Notify)) -and [Windows.Forms.MessageBox]::Show($dlg, "Er loopt nog een patch of de afronding ervan (Discord-melding). Sluiten stopt de wachtrij; wat al op de server draait, loopt door, maar zonder melding.`n`nToch sluiten?", 'PHP-patches', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { $_.Cancel = $true }
     })
 
     $dlg.Add_Shown({ & $rebuild; & $scanAll })
     [void]$dlg.ShowDialog($owner)
     $timer.Stop(); $timer.Dispose(); $menu.Dispose()
-    foreach ($s in @($st.Scans) + @($st.Misc)) { try { $s.Ps.Stop(); $s.Ps.Dispose() } catch {} }
-    if ($st.Cur -and $st.Cur.Ps) { try { $st.Cur.Ps.Stop(); $st.Cur.Ps.Dispose() } catch {} }
-    $pool.Close(); $pool.Dispose()
+    # Never wait here: a runspace blocked in ssh would freeze the devmenu. ssh ends by itself (timeouts), the
+    # server side is detached anyway; the pool closes in the background.
+    foreach ($s in @($st.Scans) + @($st.Misc) + @($st.Cur)) { if ($s -and $s.Ps) { try { [void]$s.Ps.BeginStop($null, $null) } catch {} } }
+    [void]$pool.BeginClose($null, $null)
     $dlg.Dispose()
 }
