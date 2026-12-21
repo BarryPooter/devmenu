@@ -199,15 +199,21 @@ function Get-DevPhpSshExe([string]$Target, [string]$Distro) {
     $exe, @()
 }
 
+# ProcessStartInfo for ssh to $Alias with $SshArgs (an alias may not look like an option).
+function New-DevPhpPsi([string]$Alias, [string]$Target, [string]$Distro, [string[]]$Before, [string[]]$After) {
+    if ($Alias -notmatch '^[A-Za-z0-9._][A-Za-z0-9._@-]*$') { throw "Ongeldige hostnaam '$Alias'." }
+    $exe, $pre = Get-DevPhpSshExe $Target $Distro
+    $psi = [Diagnostics.ProcessStartInfo]::new($exe)
+    foreach ($a in @($pre) + @($Before) + $Alias + @($After)) { $psi.ArgumentList.Add($a) }
+    $psi
+}
+
 # Non-interactive ssh (BatchMode: a missing key or unknown host key fails fast instead of prompting).
 # $InputText goes to stdin with LF line ends. Returns @{ Code; Out; Err } (Code -1 = timeout).
 # -AcceptNewKey: trust an unknown host key on first contact (accept-new: a changed key is still refused).
 function Invoke-DevPhpSsh([string]$Alias, [string]$Remote, [string]$Target, [string]$Distro, [string]$InputText, [int]$TimeoutSec = 180, [switch]$AcceptNewKey) {
-    if ($Alias -notmatch '^[A-Za-z0-9._][A-Za-z0-9._@-]*$') { throw "Ongeldige hostnaam '$Alias'." }
-    $exe, $pre = Get-DevPhpSshExe $Target $Distro
-    $psi = [Diagnostics.ProcessStartInfo]::new($exe)
     $opts = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15') + @(if ($AcceptNewKey) { '-o', 'StrictHostKeyChecking=accept-new' })
-    foreach ($a in @($pre) + $opts + @($Alias, $Remote)) { $psi.ArgumentList.Add($a) }
+    $psi = New-DevPhpPsi $Alias $Target $Distro $opts $Remote
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true
     $psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
@@ -223,10 +229,7 @@ function Invoke-DevPhpSsh([string]$Alias, [string]$Remote, [string]$Target, [str
 # Visible console window with ssh -t (the dev types the sudo password there). Returns the Process: HasExited and
 # ExitCode (= the remote exit code, 255 = ssh error) tell how it went.
 function Start-DevPhpConsole([string]$Alias, [string]$Remote, [string]$Target, [string]$Distro) {
-    if ($Alias -notmatch '^[A-Za-z0-9._][A-Za-z0-9._@-]*$') { throw "Ongeldige hostnaam '$Alias'." }
-    $exe, $pre = Get-DevPhpSshExe $Target $Distro
-    $psi = [Diagnostics.ProcessStartInfo]::new($exe)
-    foreach ($a in @($pre) + @('-t', $Alias, $Remote)) { $psi.ArgumentList.Add($a) }
+    $psi = New-DevPhpPsi $Alias $Target $Distro '-t' $Remote
     $psi.UseShellExecute = $true   # own console window
     [Diagnostics.Process]::Start($psi)
 }
@@ -370,10 +373,8 @@ function Format-DevPhpNotice([string]$Kind, [string]$Alias, [string]$EnvLabel, [
 
 # Log line in logs\php.log (multi-line output indented).
 function Write-DevPhpLog([string]$Text) {
-    $dir = Join-Path $script:StateDir 'logs'
-    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
-    $lines = ("$Text" -replace "\r", '') -split "`n"
-    $out = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $($lines[0])" + $(if ($lines.Count -gt 1) { "`n" + (($lines[1..($lines.Count - 1)] | ForEach-Object { "    $_" }) -join "`n") })
+    $dir = [IO.Directory]::CreateDirectory((Join-Path $script:StateDir 'logs')).FullName
+    $out = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] " + (("$Text" -replace "\r", '') -replace "`n", "`n    ")
     [IO.File]::AppendAllText((Join-Path $dir 'php.log'), "$out`n", [Text.UTF8Encoding]::new($false))
 }
 
@@ -463,7 +464,9 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     $sz = { param($n) [int]($n * $script:Zoom) }
     $libs = @((Join-Path $PSScriptRoot 'devssh.ps1'), (Join-Path $PSScriptRoot 'devphp.ps1'))
     $st = @{ Hosts = @($Hosts); Res = @{}; Rows = @(); Idx = @(); Sel = -1; Hover = -1; Checked = @{}; Scanning = @{}; Scans = [Collections.Generic.List[object]]::new()
-             Queue = [Collections.Generic.List[object]]::new(); Cur = $null; Misc = [Collections.Generic.List[object]]::new(); FirstScan = $true; Info = $null }
+             Queue = [Collections.Generic.List[object]]::new(); Cur = $null; Misc = [Collections.Generic.List[object]]::new(); FirstScan = $true; Info = $null; Hook = (Get-DevPhpSettings).DiscordWebhook
+             ByAlias = @{} }
+    foreach ($h in $st.Hosts) { $st.ByAlias[$h.Alias] = $h }
     $pool = [RunspaceFactory]::CreateRunspacePool(1, 8); $pool.Open()
 
     $W = & $sz 900; $H = & $sz 720; $pad = & $sz 24
@@ -472,7 +475,7 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     $sub = New-KmLabel '' ($pad + 2) (& $sz 48) 8.5 'text-muted'; $dlg.Controls.Add($sub)
     $close = New-KmButton '' ([string][char]0xE711) 'icon' { $dlg.Close() } 'Sluiten (Esc)'
     $close.Location = [Drawing.Point]::new($W - $close.Width - (& $sz 14), (& $sz 14))
-    $hookBtn = New-KmButton '' ([string][char]0xE8BD) 'icon' { Show-DevPhpWebhookDialog $dlg; & $showStatus } 'Discord-melding instellen'
+    $hookBtn = New-KmButton '' ([string][char]0xE8BD) 'icon' { Show-DevPhpWebhookDialog $dlg; $st.Hook = (Get-DevPhpSettings).DiscordWebhook; & $showStatus } 'Discord-melding instellen'
     $hookBtn.Location = [Drawing.Point]::new($close.Left - $hookBtn.Width - (& $sz 4), (& $sz 14))
     $dlg.Controls.AddRange(@($close, $hookBtn))
 
@@ -533,7 +536,7 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     }
     $showStatus = {
         $status.Width = $autoBtn.Left - $pad - (& $sz 16)
-        $hook = Test-DevPhpWebhook (Get-DevPhpSettings).DiscordWebhook
+        $hook = Test-DevPhpWebhook $st.Hook
         $status.ForeColor = $script:Pal['text-muted']
         $status.Text = if ($st.Info) { $st.Info }
                        elseif ($st.Cur) { "Bezig: $($st.Cur.Alias) ($(if ($st.Cur.Kind -eq 'patch') { 'patchen' } else { 'automatisch instellen' }))$(if ($st.Queue.Count) { ", nog $($st.Queue.Count) in de wachtrij" })" }
@@ -556,13 +559,18 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     }
 
     # ---------- background work ----------
-    $newPs = { $ps = [PowerShell]::Create(); $ps.RunspacePool = $pool; $ps }
+    # Runs one devphp/devssh function in the pool: @{ Ps; Handle }.
+    $runBg = {
+        param([string]$Fn, [hashtable]$Params)
+        $ps = [PowerShell]::Create(); $ps.RunspacePool = $pool
+        [void]$ps.AddScript({ param($libs, $fn, $prm) foreach ($l in $libs) { . $l }; & $fn @prm }).AddArgument($libs).AddArgument($Fn).AddArgument($Params)
+        @{ Ps = $ps; Handle = $ps.BeginInvoke() }
+    }
     $scanOne = {
         param([string]$alias, [switch]$AcceptNewKey, $Notify)
-        $ps = & $newPs
-        [void]$ps.AddScript({ param($libs, $a, $t, $d, $acc) foreach ($l in $libs) { . $l }; Invoke-DevPhpProbe $a $t $d -AcceptNewKey:$acc }).AddArgument($libs).AddArgument($alias).AddArgument($Target).AddArgument($Distro).AddArgument([bool]$AcceptNewKey)
+        $bg = & $runBg 'Invoke-DevPhpProbe' @{ Alias = $alias; Target = $Target; Distro = $Distro; AcceptNewKey = [bool]$AcceptNewKey }
         $st.Scanning[$alias] = $true
-        $st.Scans.Add(@{ Alias = $alias; Ps = $ps; Handle = $ps.BeginInvoke(); Notify = $Notify })
+        $st.Scans.Add(@{ Alias = $alias; Ps = $bg.Ps; Handle = $bg.Handle; Notify = $Notify })
         $timer.Start()
     }
     $scanAll = { $st.Info = $null; foreach ($h in $st.Hosts) { if (-not $st.Scanning[$h.Alias]) { & $scanOne $h.Alias } }; & $layout }
@@ -577,13 +585,11 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     # Fire-and-forget Discord notice (never blocks the UI).
     $notice = {
         param([string]$text)
-        $hook = (Get-DevPhpSettings).DiscordWebhook
+        $hook = $st.Hook
         if (-not $text -or -not (Test-DevPhpWebhook $hook)) { return }
-        $ps = & $newPs
-        [void]$ps.AddScript({ param($libs, $t, $h) foreach ($l in $libs) { . $l }; Send-DevPhpNotice $t $h }).AddArgument($libs).AddArgument($text).AddArgument($hook)
-        $st.Misc.Add(@{ Ps = $ps; Handle = $ps.BeginInvoke() })
+        $st.Misc.Add((& $runBg 'Send-DevPhpNotice' @{ Text = $text; Webhook = $hook }))
     }
-    $envLabel = { param([string]$alias) $h = $st.Hosts | Where-Object Alias -eq $alias | Select-Object -First 1; if ($h) { $script:SshEnvs[$h.Env].Chip } else { '?' } }
+    $envLabel = { param([string]$alias) $h = $st.ByAlias[$alias]; if ($h) { $script:SshEnvs[$h.Env].Chip } else { '?' } }
 
     # Queue: one host at a time. sudo -n hosts in a runspace, the others in a console window (sudo password).
     $enqueue = {
@@ -595,20 +601,16 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
     $nextJob = {
         if ($st.Cur -or -not $st.Queue.Count) { & $layout; return }
         $job = $st.Queue[0]; $st.Queue.RemoveAt(0); $st.Cur = $job
-        $hook = (Get-DevPhpSettings).DiscordWebhook
+        $hook = $st.Hook
         try {
             if ($job.Tty -and $job.Kind -eq 'patch') {
                 $job.Proc = Start-DevPhpConsole $job.Alias (Get-DevPhpRemote (Get-DevPhpBash ($script:PhpDetach + $script:PhpPatch)) tty) $Target $Distro
             } else {
                 # Background run; for a setup on a sudo-password host only the upload (the console follows).
-                $ps = & $newPs
-                if ($job.Tty) {
-                    [void]$ps.AddScript({ param($libs, $a, $t, $d, $h) foreach ($l in $libs) { . $l }; Send-DevPhpSetupFile $a $t $d $h }).AddArgument($libs).AddArgument($job.Alias).AddArgument($Target).AddArgument($Distro).AddArgument($hook)
-                    $job.Stage = 'upload'
-                } else {
-                    [void]$ps.AddScript({ param($libs, $k, $a, $t, $d, $h) foreach ($l in $libs) { . $l }; Invoke-DevPhpJob $k $a $t $d $h }).AddArgument($libs).AddArgument($job.Kind).AddArgument($job.Alias).AddArgument($Target).AddArgument($Distro).AddArgument($hook)
-                }
-                $job.Ps = $ps; $job.Handle = $ps.BeginInvoke()
+                $prm = @{ Alias = $job.Alias; Target = $Target; Distro = $Distro; Webhook = $hook }
+                $bg = if ($job.Tty) { $job.Stage = 'upload'; & $runBg 'Send-DevPhpSetupFile' $prm }
+                      else { $prm.Kind = $job.Kind; & $runBg 'Invoke-DevPhpJob' $prm }
+                $job.Ps = $bg.Ps; $job.Handle = $bg.Handle
             }
         } catch { & $finishJob 1 "Starten mislukt: $($_.Exception.Message)"; return }
         $timer.Start(); & $layout
@@ -636,10 +638,10 @@ function Show-DevPhpDialog($owner, $Hosts, [string]$Target, [string]$Distro) {
         param([string]$title, [string]$intro, $targets, [string]$outro)
         $lines = @($targets | ForEach-Object { $r = $st.Res[$_.Alias]
             "  $(& $envLabel $_.Alias)  $($_.Alias)  $(Format-DevPhpVersions $r)$(if ($r.Patch) { " $([char]0x2192) $($r.Patch)" })$(if (-not $r.Sudo) { '  (sudo-wachtwoord in een consolevenster)' })" })
-        $prd = @($targets | Where-Object { ($st.Hosts | Where-Object Alias -eq $_.Alias | Select-Object -First 1).Env -eq 'prd' }).Count
+        $prd = @($targets | Where-Object { $_.Env -eq 'prd' }).Count
         $text = "$intro`n`n$($lines -join "`n")`n`n$outro"
         if ($prd) { $text += "`n`nLet op: $prd productieserver$(if ($prd -gt 1) { 's' }) (live-omgeving)." }
-        if (-not (Test-DevPhpWebhook (Get-DevPhpSettings).DiscordWebhook)) { $text += "`n`nGeen Discord-webhook ingesteld: het team krijgt geen melding." }
+        if (-not (Test-DevPhpWebhook $st.Hook)) { $text += "`n`nGeen Discord-webhook ingesteld: het team krijgt geen melding." }
         [Windows.Forms.MessageBox]::Show($dlg, $text, $title, 'YesNo', $(if ($prd) { 'Warning' } else { 'Question' }), 'Button2') -eq 'Yes'
     }
     $checkedHosts = {
